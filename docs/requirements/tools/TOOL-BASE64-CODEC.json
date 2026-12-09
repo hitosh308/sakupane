@@ -191,10 +191,11 @@
       "preconditions": "初期状態。合成入力を使用。",
       "input": {
         "input": "あ",
-        "mode": "encode_text"
+        "mode": "encode_text",
+        "variant": "standard"
       },
-      "operation": "run → finish",
-      "expected": "UTF-8 E3 81 82から44GC。同じ文字列をdecodeで1文字「あ」、3バイト、E38182。",
+      "operation": "標準型のencode_textでrun → finish。表示された44GCを入力にし、標準型のdecodeに切り替えてrun → finish。",
+      "expected": "符号化はUTF-8 E3 81 82に対応する44GC。復号は3バイト、E38182、テキスト「あ」1文字。",
       "rule_refs": [
         "R01",
         "R02"
@@ -210,12 +211,26 @@
       "type": "boundary",
       "preconditions": "初期状態。合成入力を使用。",
       "input": {
-        "input": "_w",
-        "mode": "decode",
-        "variant": "url"
+        "cases": [
+          {
+            "input": "_w",
+            "mode": "decode",
+            "variant": "url"
+          },
+          {
+            "input": "",
+            "mode": "decode",
+            "variant": "url"
+          },
+          {
+            "input": "",
+            "mode": "encode_text",
+            "variant": "standard"
+          }
+        ]
       },
-      "operation": "run → finish",
-      "expected": "1バイト・FF、UTF-8プレビューなし。空の場合は0バイト。",
+      "operation": "同じ面で順に各modeとvariantを選んで入力し、run → finishを個別に行う。",
+      "expected": "1件目は1バイト・FFでUTF-8プレビューなし。2件目は0バイトと空の結果でFFは残らない。3件目は長さ0のBase64文字列で前結果は残らない。",
       "rule_refs": [
         "R01",
         "R02"
@@ -256,12 +271,14 @@
     {
       "id": "T04",
       "type": "error",
-      "preconditions": "初期状態。合成入力を使用。",
+      "preconditions": "復号上限をLバイト、入力上限を試験用文字列の長さ以上とする合成試験設定。公開上限は事前検証で決める。",
       "input": {
-        "fixture": "承認済み復号長を1バイト超える合成入力"
+        "fixture": "L+1バイト分のゼロバイト列を標準型の正準Base64へ符号化した文字列。",
+        "mode": "decode",
+        "variant": "standard"
       },
-      "operation": "run → finish",
-      "expected": "E_LIMIT、復号結果や途中プレビューなし。",
+      "operation": "指定の文字列で標準型のdecodeをrunし、上限判定まで進める。",
+      "expected": "復号長の上限超過としてE_LIMIT。復号バイト・途中プレビュー・コピーなし。",
       "rule_refs": [
         "R03"
       ],
@@ -278,10 +295,12 @@
       "type": "boundary",
       "preconditions": "初期状態。合成入力を使用。",
       "input": {
-        "fixture": "文字列<b>合成</b>の正規Base64"
+        "input": "PGI+5ZCI5oiQPC9iPg==",
+        "mode": "decode",
+        "variant": "standard"
       },
-      "operation": "run → finish → 明示コピーせず再読込",
-      "expected": "タグが表示文字のまま。通信・永続化なし。再読込時は空。",
+      "operation": "標準型decodeでrun → finish。画面と通信・保存・クリップボードを確認し、コピーせず同じ面を再読込する。",
+      "expected": "「<b>合成</b>」がタグ込みの表示文字で、要素化しない。自動コピー、業務データの通信・永続化なし。再読込では入力・復号結果とも空。",
       "rule_refs": [
         "R02",
         "R03"
