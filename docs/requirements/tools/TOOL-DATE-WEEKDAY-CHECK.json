@@ -243,7 +243,7 @@
     {
       "id": "T04",
       "type": "error",
-      "preconditions": "T01の成功済み結果がある。",
+      "preconditions": "T01の成功済み結果がある。 個別ページとパネル通常枠で試す。対応する共通拡大UIを提供する場合に限り、当該面の同じ条件を適用する。",
       "input": {
         "pairs": []
       },
@@ -257,8 +257,7 @@
       ],
       "targets": [
         "individual",
-        "widget",
-        "expanded"
+        "widget"
       ]
     }
   ],
