@@ -1,0 +1,460 @@
+{
+  "schema_version": "0.1.0",
+  "status": "approved_development_candidates",
+  "approval_date": "2026-12-09",
+  "decision_issue": 12,
+  "source_task_ids": [
+    "PLN-006",
+    "PLN-007"
+  ],
+  "source_files": [
+    {
+      "name": "tool-candidates.json",
+      "sha256": "2e2df96f02fc79f2111ced598e278ce4058ead59cf11dc0915286ec4a3cfc1b9"
+    },
+    {
+      "name": "tool-evaluations.json",
+      "sha256": "357865ffc25a851cfa994b8713552e8544ccdd40e0daad7cd0664e1036ab128e"
+    }
+  ],
+  "source_candidate_count": 301,
+  "scope_note": "30件は承認済み初期開発候補であり、公開数・最終機能定義・URL・実装方式の確定ではない。評価点・役割・難易度は仮説。未選定271件（将来検討260件、保留11件）は原本IDを維持する。",
+  "gate_policy": {
+    "eligible": "個別追加ゲートは未特定。通常の品質・安全性の受入試験は必須。",
+    "needs_validation": "原本validation_neededと以下の要約・共通条件を技術検証で確認し、通過するまで実装範囲として確定しない。未達は範囲縮小して再検証または見送り。",
+    "hold": "MVP対象外。勝手に解除・追加・代替しない。"
+  },
+  "common_validation_by_category": {
+    "pdf": "暗号化・署名、破損、書出し互換、複数ページのメモリ上限・中断。",
+    "image": "対応形式・破損・向き・透過・色、入力画素数上限、低性能端末での中断。",
+    "csv_excel": "日本語文字コード・BOM、先頭0、引用改行、型、異常表、大入力上限、数式の非実行と表計算側の挙動。",
+    "date": "該当する条件付き候補の日付境界・入力前提・暦版・ブラウザ差を確認。",
+    "work_management": "条件付き常設型の保存範囲、再読込・複数タブ・明示消去・共有端末・消失時・障害ログや通信を合成入力で確認。"
+  },
+  "tools": [
+    {
+      "tool_id": "TOOL-PDF-MERGE",
+      "name_ja": "PDF結合",
+      "evaluation_score": 74,
+      "eligibility": "needs_validation",
+      "category_id": "pdf",
+      "candidate_slug": "pdf-merge",
+      "priority_band": "B",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "しおり・電子署名の継承範囲、ページ構造、署名やしおりの維持境界"
+      ]
+    },
+    {
+      "tool_id": "TOOL-PDF-SPLIT",
+      "name_ja": "PDF分割・ページ抽出",
+      "evaluation_score": 65,
+      "eligibility": "needs_validation",
+      "category_id": "pdf",
+      "candidate_slug": "pdf-split",
+      "priority_band": "B",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "重複範囲・ページ番号の起点・複数範囲"
+      ]
+    },
+    {
+      "tool_id": "TOOL-IMAGE-COMPRESS",
+      "name_ja": "画像容量圧縮",
+      "evaluation_score": 80,
+      "eligibility": "needs_validation",
+      "category_id": "image",
+      "candidate_slug": "image-compress",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "容量と画質の両立、再圧縮劣化、対応形式のエンコード可否"
+      ]
+    },
+    {
+      "tool_id": "TOOL-IMAGE-RESIZE",
+      "name_ja": "画像リサイズ",
+      "evaluation_score": 72,
+      "eligibility": "needs_validation",
+      "category_id": "image",
+      "candidate_slug": "image-resize",
+      "priority_band": "B",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "縦横比、拡大時のぼけ、向き補正、画素上限"
+      ]
+    },
+    {
+      "tool_id": "TOOL-IMAGE-FORMAT-CONVERT",
+      "name_ja": "画像形式変換",
+      "evaluation_score": 65,
+      "eligibility": "needs_validation",
+      "category_id": "image",
+      "candidate_slug": "image-format-convert",
+      "priority_band": "B",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "透過・色プロファイル・アニメーション脱落、デコーダーと形式互換"
+      ]
+    },
+    {
+      "tool_id": "TOOL-TEXT-LENGTH",
+      "name_ja": "文字数・原稿上限チェック",
+      "evaluation_score": 90,
+      "eligibility": "eligible",
+      "category_id": "text",
+      "candidate_slug": "text-length",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-TEXT-LINEBREAK-CLEAN",
+      "name_ja": "改行・余白の整形",
+      "evaluation_score": 90,
+      "eligibility": "eligible",
+      "category_id": "text",
+      "candidate_slug": "text-linebreak-clean",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "low",
+      "has_candidate_reference": true,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-TEXT-WIDTH-NORMALIZE",
+      "name_ja": "全角・半角と互換文字の整形",
+      "evaluation_score": 90,
+      "eligibility": "eligible",
+      "category_id": "text",
+      "candidate_slug": "text-width-normalize",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "low",
+      "has_candidate_reference": true,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-TEXT-LINE-DEDUP",
+      "name_ja": "重複行整理",
+      "evaluation_score": 85,
+      "eligibility": "eligible",
+      "category_id": "text",
+      "candidate_slug": "text-line-dedup",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "low",
+      "has_candidate_reference": true,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-TEXT-DIFF",
+      "name_ja": "文章・テキスト差分",
+      "evaluation_score": 66,
+      "eligibility": "needs_validation",
+      "category_id": "text",
+      "candidate_slug": "text-diff",
+      "priority_band": "B",
+      "business_role": "traffic",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "最小想定端末で長文比較の処理上限・中断、正規化切替時の差分再現性"
+      ]
+    },
+    {
+      "tool_id": "TOOL-CSV-ENCODING-REPAIR",
+      "name_ja": "CSV文字化け確認・復元",
+      "evaluation_score": 77,
+      "eligibility": "needs_validation",
+      "category_id": "csv_excel",
+      "candidate_slug": "csv-encoding-repair",
+      "priority_band": "B",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "CP932、UTF-8 BOM、変換不能文字、再符号化と失われた情報の判別"
+      ]
+    },
+    {
+      "tool_id": "TOOL-CSV-EXCEL-CONVERT",
+      "name_ja": "CSV・Excel相互変換",
+      "evaluation_score": 74,
+      "eligibility": "needs_validation",
+      "category_id": "csv_excel",
+      "candidate_slug": "csv-excel-convert",
+      "priority_band": "B",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "先頭0、日付シリアル、数式の値化、CSV/XLSX双方向とセル型"
+      ]
+    },
+    {
+      "tool_id": "TOOL-CSV-APPEND",
+      "name_ja": "CSVの縦結合",
+      "evaluation_score": 72,
+      "eligibility": "needs_validation",
+      "category_id": "csv_excel",
+      "candidate_slug": "csv-append",
+      "priority_band": "B",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "列名差、重複ヘッダー、欠損、列対応と引用改行"
+      ]
+    },
+    {
+      "tool_id": "TOOL-WORKTIME-TOTAL",
+      "name_ja": "時間合計・単位表現変換",
+      "evaluation_score": 90,
+      "eligibility": "eligible",
+      "category_id": "date",
+      "candidate_slug": "worktime-total",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "low",
+      "has_candidate_reference": true,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-CALENDAR-DAY-ARITHMETIC",
+      "name_ja": "暦日の日数・前後日計算",
+      "evaluation_score": 88,
+      "eligibility": "eligible",
+      "category_id": "date",
+      "candidate_slug": "calendar-day-arithmetic",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "low",
+      "has_candidate_reference": true,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-BUSINESS-DAY-CALCULATOR",
+      "name_ja": "営業日計算",
+      "evaluation_score": 84,
+      "eligibility": "needs_validation",
+      "category_id": "date",
+      "candidate_slug": "business-day-calculator",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "祝日・振替休日の版、独自休日、起算日の固定正答、暦データ更新責任"
+      ]
+    },
+    {
+      "tool_id": "TOOL-DATE-WEEKDAY-CHECK",
+      "name_ja": "曜日確認・日付曜日の照合",
+      "evaluation_score": 84,
+      "eligibility": "eligible",
+      "category_id": "date",
+      "candidate_slug": "date-weekday-check",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "low",
+      "has_candidate_reference": true,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-CALENDAR-ERA-CONVERT",
+      "name_ja": "和暦・西暦変換",
+      "evaluation_score": 68,
+      "eligibility": "needs_validation",
+      "category_id": "date",
+      "candidate_slug": "calendar-era-convert",
+      "priority_band": "B",
+      "business_role": "traffic",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "改元日前後、元年、年だけの曖昧入力、元号データ版と更新手順"
+      ]
+    },
+    {
+      "tool_id": "TOOL-RATIO-PERCENTAGE",
+      "name_ja": "割合・比率の計算",
+      "evaluation_score": 88,
+      "eligibility": "eligible",
+      "category_id": "calculation",
+      "candidate_slug": "ratio-percentage",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "low",
+      "has_candidate_reference": true,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-RATE-OF-CHANGE",
+      "name_ja": "増減率・前年差の計算",
+      "evaluation_score": 85,
+      "eligibility": "eligible",
+      "category_id": "calculation",
+      "candidate_slug": "rate-of-change",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "low",
+      "has_candidate_reference": false,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-PRICE-DISCOUNT",
+      "name_ja": "割引価格の計算",
+      "evaluation_score": 77,
+      "eligibility": "eligible",
+      "category_id": "calculation",
+      "candidate_slug": "price-discount",
+      "priority_band": "B",
+      "business_role": "traffic",
+      "original_complexity": "low",
+      "has_candidate_reference": true,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-RUNNING-TAPE-CALCULATOR",
+      "name_ja": "明細付き電卓",
+      "evaluation_score": 75,
+      "eligibility": "eligible",
+      "category_id": "calculation",
+      "candidate_slug": "running-tape-calculator",
+      "priority_band": "B",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": false,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-JSON-WORKBENCH",
+      "name_ja": "JSON整形・構文診断",
+      "evaluation_score": 86,
+      "eligibility": "needs_validation",
+      "category_id": "it",
+      "candidate_slug": "json-workbench",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "大整数・重複キーの情報を失わない整形、大入力上限、合成の機微値が広告・通信・永続化・障害ログに残らないこと、コピー・出力境界"
+      ]
+    },
+    {
+      "tool_id": "TOOL-URL-PERCENT-ENCODE",
+      "name_ja": "URLパーセント符号化",
+      "evaluation_score": 88,
+      "eligibility": "eligible",
+      "category_id": "it",
+      "candidate_slug": "url-percent-encode",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "low",
+      "has_candidate_reference": true,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-BASE64-CODEC",
+      "name_ja": "Base64変換",
+      "evaluation_score": 85,
+      "eligibility": "needs_validation",
+      "category_id": "it",
+      "candidate_slug": "base64-codec",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "low",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "復号の展開上限、復号内容の能動表示・自動保存・通信を防止"
+      ]
+    },
+    {
+      "tool_id": "TOOL-SCRATCH-NOTE",
+      "name_ja": "常設メモ",
+      "evaluation_score": 79,
+      "eligibility": "needs_validation",
+      "category_id": "work_management",
+      "candidate_slug": "scratch-note",
+      "priority_band": "B",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "明示保存を選んだ短文メモだけを保存する想定、保存状態表示・消去、同期なし"
+      ]
+    },
+    {
+      "tool_id": "TOOL-QUICK-TODO",
+      "name_ja": "個人ToDo",
+      "evaluation_score": 79,
+      "eligibility": "needs_validation",
+      "category_id": "work_management",
+      "candidate_slug": "quick-todo",
+      "priority_band": "B",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "作業名・状態・任意期限だけを保存する想定、保存状態表示・消去、同期なし"
+      ]
+    },
+    {
+      "tool_id": "TOOL-CALENDAR-GLANCE",
+      "name_ja": "月間ミニカレンダー",
+      "evaluation_score": 72,
+      "eligibility": "needs_validation",
+      "category_id": "work_management",
+      "candidate_slug": "calendar-glance",
+      "priority_band": "B",
+      "business_role": "retention",
+      "original_complexity": "low",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "任意の週開始曜日設定のみ保存する想定、閲覧日は永続化不要、保存状態表示・消去、同期なし"
+      ]
+    },
+    {
+      "tool_id": "TOOL-TASK-STOPWATCH",
+      "name_ja": "作業ストップウォッチ",
+      "evaluation_score": 80,
+      "eligibility": "eligible",
+      "category_id": "work_management",
+      "candidate_slug": "task-stopwatch",
+      "priority_band": "A",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": false,
+      "validation_needed_summary": []
+    },
+    {
+      "tool_id": "TOOL-TAX-AMOUNT-SANDBOX",
+      "name_ja": "入力税率による税込・税抜と明細集計",
+      "evaluation_score": 79,
+      "eligibility": "needs_validation",
+      "category_id": "finance",
+      "candidate_slug": "tax-amount-sandbox",
+      "priority_band": "B",
+      "business_role": "both",
+      "original_complexity": "medium",
+      "has_candidate_reference": true,
+      "validation_needed_summary": [
+        "行丸めと区分別丸め、負明細、境界の独立検算。税率・制度の適用判定や固定保証は対象外"
+      ]
+    }
+  ]
+}
