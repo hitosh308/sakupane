@@ -1,0 +1,245 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-TEXT-LINE-DEDUP",
+  "requirements_status": "approved",
+  "kind": "one_shot",
+  "description": "貼り付け一覧から重複した行を除き、初出順の一覧と除去件数を得る。",
+  "search_keywords": [
+    "重複行削除",
+    "重複チェック",
+    "リスト整理",
+    "ユニーク行"
+  ],
+  "usage": [
+    "1項目1行で貼り付け、一致の条件を選ぶ。",
+    "初出順の結果と除去件数を確認して必要な場合にコピーする。"
+  ],
+  "input": [
+    {
+      "id": "text",
+      "label": "行一覧",
+      "type": "string",
+      "required": true,
+      "constraints": "CRLF、CR、LFを行区切りとする。末尾改行は行の終端。",
+      "empty_handling": "空の原稿は0行。",
+      "default": ""
+    },
+    {
+      "id": "match",
+      "label": "一致条件",
+      "type": "enum",
+      "required": true,
+      "constraints": "exactまたはtrim_ascii。trim_asciiは比較キーの行頭・行末の半角スペースとタブだけを除去する。",
+      "empty_handling": "未指定は初期値。",
+      "default": "exact"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "最初に現れた比較キーの元行を保持し、後続の同一キーを除去する。大小文字、Unicodeの合成形、全角・半角、先頭0は区別する。"
+    },
+    {
+      "id": "R02",
+      "description": "末尾の区切りだけから架空の空行を作らない。途中および先頭の実在する空行は比較対象。出力区切りをLFとし、元に末尾区切りがあれば保持行にLFを付ける。除去件数は元の行数−結果行数。"
+    },
+    {
+      "id": "R03",
+      "description": "不正Unicodeまたは未対応の一致条件はE_INPUT。"
+    }
+  ],
+  "output": [
+    {
+      "id": "unique",
+      "description": "保持行と除去件数",
+      "format": "LFテキストと整数",
+      "constraints": "保持した行の中身は変更しない。丸めなし。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "success",
+      "error"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "一致条件で行を整理する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "copy",
+        "description": "明示操作で現在の有効な結果をプレーンテキストでコピーする。権限等で失敗したら完了表示を出さず、結果を保持して手動選択を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      }
+    ],
+    "state_handling": "入力確定や再実行で旧結果を失効させる。失敗時は直せる入力を保持する。未破棄入力・結果があることをパネルに通知し、破棄を伴う削除・初期化は影響を表示して確認する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "対象行、一致方式、除去数と結果を確認できる縦レイアウト。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_INPUT",
+      "condition": "不正Unicodeまたは一致条件が不明。",
+      "message": "入力または一致条件を確認してください。",
+      "recovery": "原文か条件を修正して再実行する。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "text": "001\n1\n001\nA\na",
+        "match": "exact"
+      },
+      "operation": "run",
+      "expected": "001\n1\nA\na、除去数1。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "text": " A \r\nA\r\n\r\n\r\n",
+        "match": "trim_ascii"
+      },
+      "operation": "run",
+      "expected": "最初の「 A 」を保持しAを除去。途中の空行2件のうち1件を保持し、結果は「 A \n\n」、除去数2。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "text": "a",
+        "match": "case_unknown"
+      },
+      "operation": "run",
+      "expected": "E_INPUT。既存出力を最新扱いせずコピー不可。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_INPUT"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [],
+  "open_questions": [],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-TEXT-LINE-DEDUP"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-TEXT-LINE-DEDUP",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-TEXT-LINE-DEDUP",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    }
+  ]
+}

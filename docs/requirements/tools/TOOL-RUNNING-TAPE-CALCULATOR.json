@@ -1,0 +1,299 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-RUNNING-TAPE-CALCULATOR",
+  "requirements_status": "approved",
+  "kind": "one_shot",
+  "description": "計算の明細をラベル付きで積み上げ、途中の修正後の合計と明細をコピーする。",
+  "search_keywords": [
+    "明細付き電卓",
+    "履歴電卓",
+    "計算メモ",
+    "途中行再計算"
+  ],
+  "usage": [
+    "ラベルと式を1行ずつ追加する。",
+    "途中行を修正し、計算値・累計とコピー用明細を確認する。"
+  ],
+  "input": [
+    {
+      "id": "lines",
+      "label": "計算明細",
+      "type": "array",
+      "required": true,
+      "constraints": "各行に任意の1行ラベルと式。式はASCII十進数、四則、括弧、単項±、ASCII空白のみ。",
+      "empty_handling": "途中の空行は計算対象外。非空式なしはready。",
+      "default": []
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "括弧・単項符号・乗除・加減の順で計算。同優先の二項演算は左結合。入力をコード実行しない。不正構文や0除算は当該行と後続累計を無効にする。"
+    },
+    {
+      "id": "R02",
+      "description": "各式は独立し、累計は最初から当該行までの式の値の和。挿入・削除・修正では最新行順に再計算。中間を丸めず、行結果と累計は小数6桁で四捨五入（半分は絶対値が大きい方向）。"
+    },
+    {
+      "id": "R03",
+      "description": "明細コピーは全非空行が有効で利用者が操作したときだけ。行順のラベル、式、値、累計をテキストで出力する。配置や再読込に明細を保存しない。"
+    }
+  ],
+  "output": [
+    {
+      "id": "tape",
+      "description": "行別結果・累計とコピー用明細",
+      "format": "表示表とプレーンテキスト明細",
+      "constraints": "複数行の結果と合計を明示し、丸め桁を併記する。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "success",
+      "error"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "現在の全行の式と累計を再計算する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "copy",
+        "description": "明示操作で現在の有効な結果をプレーンテキストでコピーする。権限等で失敗したら完了表示を出さず、結果を保持して手動選択を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      }
+    ],
+    "state_handling": "入力確定や再実行で旧結果を失効させる。失敗時は直せる入力を保持する。未破棄入力・結果があることをパネルに通知し、破棄を伴う削除・初期化は影響を表示して確認する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "枠で行編集・追加・再計算・結果の確認が完結。長い式は行内折返し、狭幅では行ごとのラベルと累計を上下で読む。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_EXPR",
+      "condition": "式構文が無効、または未対応文字。",
+      "message": "式に使える記号と順序を確認してください。",
+      "recovery": "行を修正して再計算する。"
+    },
+    {
+      "id": "E_DIV",
+      "condition": "式に0除算がある。",
+      "message": "0では割れません。",
+      "recovery": "分母を確認し再計算する。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "lines": [
+          {
+            "label": "甲",
+            "expr": "2+3*4"
+          },
+          {
+            "label": "乙",
+            "expr": "-(1+2)"
+          }
+        ]
+      },
+      "operation": "run → 甲を2+3へedit → run → copy",
+      "expected": "初回の値14と−3、累計14と11。修正後の値5と−3、累計5と2。コピーは甲・乙の順で最新値のみ。",
+      "rule_refs": [
+        "R01",
+        "R02",
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "lines": [
+          {
+            "expr": "1/3"
+          },
+          {
+            "expr": "1/3"
+          },
+          {
+            "expr": "1/3"
+          }
+        ]
+      },
+      "operation": "run",
+      "expected": "各値0.333333、最終累計1.000000。",
+      "rule_refs": [
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "lines": [
+          {
+            "expr": "1+2"
+          },
+          {
+            "expr": "2/(3-3)"
+          },
+          {
+            "expr": "10"
+          }
+        ]
+      },
+      "operation": "run",
+      "expected": "2行目E_DIV、2行目以降の累計なし。コピー不可。",
+      "rule_refs": [
+        "R01",
+        "R03"
+      ],
+      "error_refs": [
+        "E_DIV"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "lines": [
+          {
+            "expr": "2**3"
+          }
+        ]
+      },
+      "operation": "run",
+      "expected": "E_EXPR。累計とコピーを無効化。",
+      "rule_refs": [
+        "R01",
+        "R03"
+      ],
+      "error_refs": [
+        "E_EXPR"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [],
+  "open_questions": [],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-RUNNING-TAPE-CALCULATOR"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-RUNNING-TAPE-CALCULATOR",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-RUNNING-TAPE-CALCULATOR",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-02-AC01",
+      "note": "初期配置候補。公開済み・実操作対応かつ事前検証条件を満たした場合に限って初回配置する。保存済みパネルには自動追加しない。"
+    }
+  ]
+}

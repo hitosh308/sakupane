@@ -1,0 +1,378 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-CALENDAR-ERA-CONVERT",
+  "requirements_status": "approved",
+  "kind": "one_shot",
+  "description": "西暦の年・日付と和暦を変換し、同一年に複数元号がある場合は候補と適用期間を確認する。",
+  "search_keywords": [
+    "和暦変換",
+    "西暦変換",
+    "令和平成",
+    "元年"
+  ],
+  "usage": [
+    "変換方向と年または日付を選ぶ。",
+    "変換結果または改元年の複数候補を確認する。"
+  ],
+  "input": [
+    {
+      "id": "direction",
+      "label": "変換方向",
+      "type": "enum",
+      "required": true,
+      "constraints": "to_eraまたはto_gregorian。",
+      "empty_handling": "初期値。",
+      "default": "to_era"
+    },
+    {
+      "id": "value",
+      "label": "年または日付",
+      "type": "string",
+      "required": true,
+      "constraints": "西暦YYYYまたはYYYY-MM-DD。和暦は元号に続けて正の年数または元＋年、日付は年・月・日を全て指定する。",
+      "empty_handling": "空はE_FORMAT。",
+      "default": ""
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "西暦の実在日を承認済みの元号区間で照合し、元号年＝西暦年−開始西暦年＋1。1年を元年と表示する。逆方向では月日を復元後に元号の開始日・終了日との整合を確認する。"
+    },
+    {
+      "id": "R02",
+      "description": "年のみならその年と各元号区間の交差を候補で表示し、改元年の元号を自動で一つに絞らない。和暦年だけなら対応西暦年とその元号の適用期間を出す。"
+    },
+    {
+      "id": "R03",
+      "description": "入力形式不正と元号区間外はE_FORMAT。承認済みデータの収録外・破損・将来の未知範囲はE_ERA。元号表の版と有効期間を表示し推定しない。"
+    }
+  ],
+  "output": [
+    {
+      "id": "converted",
+      "description": "変換結果または候補と適用期間",
+      "format": "YYYY-MM-DD、和暦表記または期間の一覧",
+      "constraints": "日と年の精度を保つ。未入力の月日を発明しない。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "success",
+      "error"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "元号表で変換する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "copy",
+        "description": "明示操作で現在の有効な結果をプレーンテキストでコピーする。権限等で失敗したら完了表示を出さず、結果を保持して手動選択を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      }
+    ],
+    "state_handling": "入力確定や再実行で旧結果を失効させる。失敗時は直せる入力を保持する。未破棄入力・結果があることをパネルに通知し、破棄を伴う削除・初期化は影響を表示して確認する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "入力形式例と元号候補、適用範囲を結果近くに表示。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": [
+      {
+        "source_ref": {
+          "source": "内閣府 元号について",
+          "ref_id": "431CO0000000143",
+          "public_url": "https://www.cao.go.jp/others/soumu/gengou/index.html",
+          "checked_date": "2026-12-09",
+          "note": "令和の開始境界。"
+        },
+        "update_and_communication": "政令を確認した版を同梱する案。和暦表収録区間・更新担当と確認順を承認後に定義し、利用者の入力を一切送らない。",
+        "failure_handling": "版欠損・未収録時はE_ERA。"
+      },
+      {
+        "source_ref": {
+          "source": "国立公文書館",
+          "ref_id": "HEISEI-19890108",
+          "public_url": "https://www.archives.go.jp/exhibition/digital/gozaii/contents/25.html",
+          "checked_date": "2026-12-09",
+          "note": "平成の開始境界。"
+        },
+        "update_and_communication": "政令の施行日を同梱版の根拠として確認する案。処理時通信なし。",
+        "failure_handling": "境界を確認できない版は使用しない。"
+      }
+    ]
+  },
+  "errors": [
+    {
+      "id": "E_FORMAT",
+      "condition": "日付・年形式が不正、または指定元号がその月日に適用されない。",
+      "message": "年・元号と日付を確認してください。",
+      "recovery": "有効な範囲の日付形式に修正する。"
+    },
+    {
+      "id": "E_ERA",
+      "condition": "版が未取得・破損または指定年をカバーしない。",
+      "message": "この範囲の元号データを確認できません。",
+      "recovery": "有効な元号版・収録期間の範囲で入力する。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "values": [
+          "2019-04-30",
+          "2019-05-01",
+          "令和元年5月1日"
+        ]
+      },
+      "operation": "各入力で方向を合わせ run",
+      "expected": "平成31年4月30日、令和元年5月1日、2019-05-01。",
+      "rule_refs": [
+        "R01"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "value": "2019"
+      },
+      "operation": "run",
+      "expected": "平成31年は2019-01-01〜04-30、令和元年は2019-05-01〜12-31の候補。",
+      "rule_refs": [
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "direction": "to_gregorian",
+        "value": "令和元年4月30日"
+      },
+      "operation": "run",
+      "expected": "E_FORMAT。西暦日付へ無断補正しない。",
+      "rule_refs": [
+        "R01",
+        "R03"
+      ],
+      "error_refs": [
+        "E_FORMAT"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "value": "2019",
+        "fixture": "版が欠損"
+      },
+      "operation": "run",
+      "expected": "E_ERA。現在の元号で仮の結果を出さない。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_ERA"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [
+    {
+      "id": "V_SOURCE_1",
+      "description": "合成入力で「改元日と元年の表記、年だけの入力」を試験する。共通確認は日付境界・入力前提と、該当時の暦版や対応ブラウザの差。個別の実装論点は「境界・元年・年のみ入力と元号データの版管理」。",
+      "expected": "2019-04-30と05-01、元年、年のみの両候補、1989-01-08の境界を独立した公開施行日と比較し、対応ブラウザ間の差を確認する。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-CALENDAR-ERA-CONVERT.validation_needed[0]"
+        }
+      ]
+    },
+    {
+      "id": "V_SOURCE_2",
+      "description": "改元日直前直後、元年、年のみで元号が確定しない入力を合成例で検証し、元号更新時の手順を確かめる。",
+      "expected": "改元によるデータ更新の模擬版で旧版との差分、対応期間の変更、元号・元年・年だけの候補、更新・切戻し手順を確認する。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-CALENDAR-ERA-CONVERT.validation_needed[1]"
+        }
+      ]
+    },
+    {
+      "id": "V_CATALOG",
+      "description": "改元日前後、元年、年だけの曖昧入力、元号データ版と更新手順。",
+      "expected": "2019-04-30と05-01、元年、年のみの両候補、1989-01-08の境界を独立した公開施行日と比較し、対応ブラウザ間の差を確認する。 改元によるデータ更新の模擬版で旧版との差分、対応期間の変更、元号・元年・年だけの候補、更新・切戻し手順を確認する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "TOOL-CALENDAR-ERA-CONVERT.validation_needed_summary"
+        }
+      ]
+    },
+    {
+      "id": "V_CATEGORY",
+      "description": "該当する条件付き候補の日付境界・入力前提・暦版・ブラウザ差を確認。",
+      "expected": "固定の月末・年越し・うるう日とツール固有の暦境界を、表示と計算の前提をそろえ対象候補ブラウザ間で照合する。タイムゾーン変更だけで日付単位の計算がずれず、使った暦データ版・収録範囲を追跡できることを確認する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "common_validation_by_category.date"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q_ERA_RANGE",
+      "question": "公的な元号情報を版・収録範囲付きで同梱する方針を優先。実際の初期対応元号・収録期間、配布条件、更新担当・臨時改元時の運用を確認し確定する。",
+      "reason": "近現代の全範囲や未来の確定を保証できない。",
+      "resolve_stage": "事前技術検証・運用検討・オーナー判断",
+      "blocking": true
+    },
+    {
+      "id": "Q_GATE",
+      "question": "個別事前検証を通過した範囲で実装へ進めるか。",
+      "reason": "未達は範囲縮小案を承認後に再検証、または見送り。",
+      "resolve_stage": "技術選定後の事前技術検証・オーナー判断",
+      "blocking": true
+    }
+  ],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-CALENDAR-ERA-CONVERT"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-CALENDAR-ERA-CONVERT",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-CALENDAR-ERA-CONVERT",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "内閣府 元号について",
+      "ref_id": "431CO0000000143",
+      "public_url": "https://www.cao.go.jp/others/soumu/gengou/index.html",
+      "checked_date": "2026-12-09",
+      "note": "令和の開始境界。"
+    },
+    {
+      "source": "国立公文書館",
+      "ref_id": "HEISEI-19890108",
+      "public_url": "https://www.archives.go.jp/exhibition/digital/gozaii/contents/25.html",
+      "checked_date": "2026-12-09",
+      "note": "平成の開始境界。"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-05"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-10"
+    }
+  ]
+}

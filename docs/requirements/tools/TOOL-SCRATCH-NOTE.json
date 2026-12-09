@@ -1,0 +1,455 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-SCRATCH-NOTE",
+  "requirements_status": "approved",
+  "kind": "persistent_widget",
+  "description": "会議や作業中に短いメモを1件記録し、希望時は現在のブラウザだけに残す。",
+  "search_keywords": [
+    "常設メモ",
+    "作業メモ",
+    "ブラウザメモ",
+    "一時メモ"
+  ],
+  "usage": [
+    "本文と任意のタイトルを入力する。",
+    "保持が必要なときだけ保存範囲を確認し端末に保存する。不要なら確認して消去する。"
+  ],
+  "input": [
+    {
+      "id": "title",
+      "label": "タイトル",
+      "type": "string",
+      "required": false,
+      "constraints": "任意の1行のプレーンテキスト。空白と文字の正規化をしない。",
+      "empty_handling": "なしとして表示。",
+      "default": ""
+    },
+    {
+      "id": "body",
+      "label": "本文",
+      "type": "string",
+      "required": true,
+      "constraints": "改行を含むプレーンテキスト。短文用途。文字数・保存容量上限は承認・検証後に提示する。",
+      "empty_handling": "編集中の空は許容。空白だけの本文は保存しない。",
+      "default": ""
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "タイトル・本文をテキストとして表示し、タグ、URL、記号を実行・自動通信しない。編集中は元文字と改行を維持する。"
+    },
+    {
+      "id": "R02",
+      "description": "本文に空白以外がある場合にだけ明示保存できる。許可項目はtitleとbodyのみ。成功後の変更を無断で書き戻さず、面ごとに最後に成功した内容を復元する。"
+    },
+    {
+      "id": "R03",
+      "description": "明示消去・配置削除・初期化は対象面を確認し、取消では保持、成功時に対象分だけ消去する。消去失敗を成功扱いしない。"
+    },
+    {
+      "id": "R04",
+      "description": "競合・保存障害・未知版・破損は旧版の無断上書きをしない。共有端末の閲覧可能性・別端末非同期・ブラウザ消去時の消失を表示し、業務内容の外部送信・ログ出力をしない。"
+    }
+  ],
+  "output": [
+    {
+      "id": "view",
+      "description": "タイトル・本文と保存状態",
+      "format": "プレーンテキスト、保存済み／未保存／失敗",
+      "constraints": "同じ面にのみ保存済みを復元。保存時点以降の変更は未保存と明示。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "success",
+      "error"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "タイトル・本文を編集する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "save",
+        "description": "対象面の許可項目を確認して端末へ保存する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "restore",
+        "description": "当該面の既存保存内容を読み込む。",
+        "from_states": [
+          "ready"
+        ],
+        "result_states": [
+          "ready",
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "保存分・未保存分の消去対象を確認し実行する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready",
+          "success",
+          "error"
+        ]
+      }
+    ],
+    "state_handling": "未保存・保存済み・保存失敗を区別し、編集中と最後の保存成功版を混同しない。保存・消去要求の競合は成功扱いしない。表示切替は同じ状態を保ち、別作業面への転送を行わない。処理・保存確定中の二重操作を抑止し、未保存有無をパネルへ通知する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "本文、保存状態、保存・消去を隣接させ、縦表示で編集と影響確認ができる。タイトルは独立した1行欄。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "explicit_opt_in",
+    "content_fields": [
+      "title",
+      "body"
+    ],
+    "save_trigger": "承認・技術検証通過後、利用者が保存対象を確認して明示的に「端末に保存」を選んだ場合だけ、許可フィールドの確定内容を同一領域に一括保存する。編集・完了・拡大で自動保存しない。共有端末では保存前に閲覧リスクを表示する。",
+    "lifetime": {
+      "reload": "最後に明示保存が成功した値のみ復元する。未保存編集は復元せず、破棄を伴う場合に可能な範囲で案内する。",
+      "navigation": "個別ページとパネル間の移動で編集中データを移送しない。未保存編集中の離脱は破棄の影響を案内する。",
+      "clear": "保存分と作業中の内容を示して確認後、その作業面の当該内容だけを消去する。取消では変更しない。",
+      "remove": "影響を示し確認後、該当配置の保存分と編集中の内容を消去する。再追加は空から。個別ページ側は維持する。",
+      "reset": "パネル初期化ではパネルの保存分・作業中内容を確認後に消去する。個別ページ側、他サイト、明示出力物は対象外。"
+    },
+    "scope_and_sharing": "短文メモは個別ページ用と当該配置用を分離し共有しない。別ブラウザ・端末と同期しない。共有端末の同一プロファイルでは他者も閲覧でき、サイトデータ消去で失われる。広告・解析・ログ・通信への内容送出は禁止。",
+    "failure_handling": "保存・消去操作が失敗した場合は成功表示せず、最後に確認できた保存状態と未保存内容を区別する。競合・破損・未知版は上書きや削除をせず、再読込・確認を伴う消去・一時作業を案内する。複数タブで同時編集の保証はしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_EMPTY",
+      "condition": "本文が空または空白のみで保存要求。",
+      "message": "保存する本文を入力してください。",
+      "recovery": "文字を入力するか消去操作を選ぶ。"
+    },
+    {
+      "id": "E_TITLE",
+      "condition": "タイトルに改行がある。",
+      "message": "タイトルは1行で入力してください。",
+      "recovery": "改行を除くか本文に移す。"
+    },
+    {
+      "id": "E_SAVE",
+      "condition": "保存失敗または古い保存版の競合を検出。",
+      "message": "端末に保存できませんでした。編集中の内容は未保存です。",
+      "recovery": "保存領域を確認して再試行。競合時は既存版を無断で上書きせず、破棄の影響を見て再読込する。"
+    },
+    {
+      "id": "E_CLEAR",
+      "condition": "明示消去・配置削除・初期化に伴う対象保存内容の消去に失敗。",
+      "message": "端末の保存内容を消去できませんでした。",
+      "recovery": "消去成功として閉じず、残存の可能性を表示して再試行する。"
+    },
+    {
+      "id": "E_LOAD",
+      "condition": "保存内容が破損、未知版または読み取り不能。",
+      "message": "保存内容を確認できません。",
+      "recovery": "保存内容を上書きしない一時編集または、影響を確認したうえで復旧・消去へ進む。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "title": "試験メモ",
+        "body": "一行目\n二行目",
+        "nextBody": "未保存_合成"
+      },
+      "operation": "edit → save → edit → 同じパネルを再読込 → restore",
+      "expected": "最後の保存結果「試験メモ」「一行目\n二行目」だけ復元。未保存文言は消滅し、ストレージにはtitleとbody以外の業務内容がない。個別ページ・別プロファイルは空。",
+      "rule_refs": [
+        "R01",
+        "R02",
+        "R04"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "storage"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "body": "<b>A</b>\n確認😀",
+        "title": ""
+      },
+      "operation": "edit → 枠を狭くする → save",
+      "expected": "タイトルなしで保存可能。タグは文字どおり表示され、行・絵文字を保持し、狭幅でも保存状態を確認できる。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "storage",
+        "network"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "title": "任意",
+        "body": " \n"
+      },
+      "operation": "save",
+      "expected": "E_EMPTY。保存版があれば保持し、空白の本文に置換しない。",
+      "rule_refs": [
+        "R02"
+      ],
+      "error_refs": [
+        "E_EMPTY"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "title": "A\nB",
+        "body": "本文"
+      },
+      "operation": "save",
+      "expected": "E_TITLE。修正できる状態で保存成功は表示しない。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [
+        "E_TITLE"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T05",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixtures": [
+          "保存不可",
+          "別タブで保存v2、旧タブからv1を更新"
+        ]
+      },
+      "operation": "edit → save",
+      "expected": "E_SAVE。利用中の旧タブは未保存のまま。別タブのv2に勝手な上書きはなく、外部送信なし。",
+      "rule_refs": [
+        "R02",
+        "R04"
+      ],
+      "error_refs": [
+        "E_SAVE"
+      ],
+      "targets": [
+        "widget",
+        "storage",
+        "network"
+      ]
+    },
+    {
+      "id": "T06",
+      "type": "boundary",
+      "preconditions": "両面に別々に明示保存。合成のみ。",
+      "input": {
+        "panelBody": "P-合成",
+        "pageBody": "I-合成"
+      },
+      "operation": "配置を削除して取消 → 削除を確定して再追加 → パネル初期化",
+      "expected": "取消でPを保持、確定後の再追加は空。個別ページを再読込するとIだけ復元。初期化でもIは維持。",
+      "rule_refs": [
+        "R03",
+        "R04"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "storage"
+      ]
+    },
+    {
+      "id": "T07",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "保存済みメモの削除失敗を模擬"
+      },
+      "operation": "clear",
+      "expected": "E_CLEAR。削除済み表示なし。残存の可能性と再試行を示す。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_CLEAR"
+      ],
+      "targets": [
+        "widget",
+        "storage"
+      ]
+    },
+    {
+      "id": "T08",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "未知版と破損を1例ずつ作る"
+      },
+      "operation": "restore",
+      "expected": "E_LOAD。空メモで保存済み内容を上書きせず、一時編集への案内を出す。",
+      "rule_refs": [
+        "R04"
+      ],
+      "error_refs": [
+        "E_LOAD"
+      ],
+      "targets": [
+        "widget",
+        "storage"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [
+    {
+      "id": "V_SOURCE_1",
+      "description": "保存範囲を「明示保存を選んだ短文メモを端末内に保存する想定。保存状態を表示し、消去操作を備える。同期は想定しない。」に限定したとき、再読込・複数タブ・明示消去・共有端末・消失時・障害ログや通信を合成入力で確認する。",
+      "expected": "保存の明示操作をしない場合は再読込で空、明示保存した許可項目のみ復元する。複数タブで上書きせず、当該面の消去・配置削除、共有プロファイル、ブラウザ消去、保存障害を試し、合成本文がログや通信に出ないことを確認する。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-SCRATCH-NOTE.validation_needed[0]"
+        }
+      ]
+    },
+    {
+      "id": "V_CATALOG",
+      "description": "明示保存を選んだ短文メモだけを保存する想定、保存状態表示・消去、同期なし。",
+      "expected": "保存の明示操作をしない場合は再読込で空、明示保存した許可項目のみ復元する。複数タブで上書きせず、当該面の消去・配置削除、共有プロファイル、ブラウザ消去、保存障害を試し、合成本文がログや通信に出ないことを確認する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "TOOL-SCRATCH-NOTE.validation_needed_summary"
+        }
+      ]
+    },
+    {
+      "id": "V_CATEGORY",
+      "description": "条件付き常設型の保存範囲、再読込・複数タブ・明示消去・共有端末・消失時・障害ログや通信を合成入力で確認。",
+      "expected": "合成の入力または設定だけで、再読込・明示消去・配置削除・初期化・ブラウザデータ消去・共有端末を再現する。対象外フィールドは復元しない。競合・保存失敗・破損・未知版で勝手に上書きせず、広告・障害ログ・外部通信に内容を渡さない。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "common_validation_by_category.work_management"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q_NOTE_LIMIT",
+      "question": "短文の上限、保存寿命、版競合時の回復UIをどう定めるか。",
+      "reason": "保存範囲・共有端末での閲覧・容量制約に影響する。",
+      "resolve_stage": "REQ-005・事前技術検証・オーナー承認",
+      "blocking": true
+    },
+    {
+      "id": "Q_GATE",
+      "question": "個別事前検証を通過した範囲で実装へ進めるか。",
+      "reason": "未達は範囲縮小案を承認後に再検証、または見送り。",
+      "resolve_stage": "技術選定後の事前技術検証・オーナー判断",
+      "blocking": true
+    }
+  ],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-SCRATCH-NOTE"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-SCRATCH-NOTE",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-SCRATCH-NOTE",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-02-AC01",
+      "note": "初期配置候補。公開済み・実操作対応かつ事前検証条件を満たした場合に限って初回配置する。保存済みパネルには自動追加しない。"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-01"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-10"
+    }
+  ]
+}

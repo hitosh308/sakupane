@@ -1,0 +1,388 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-JSON-WORKBENCH",
+  "requirements_status": "approved",
+  "kind": "one_shot",
+  "description": "JSONの構文を確認し、値・キーの字面を保持したまま読みやすく整形または圧縮する。",
+  "search_keywords": [
+    "JSON整形",
+    "JSON圧縮",
+    "JSON構文チェック",
+    "重複キー"
+  ],
+  "usage": [
+    "JSONテキストを貼り付け、整形または圧縮を選ぶ。",
+    "構文診断と出力を確認し、利用者が明示コピーする。"
+  ],
+  "input": [
+    {
+      "id": "json_text",
+      "label": "JSON",
+      "type": "string",
+      "required": true,
+      "constraints": "標準JSONテキスト。コメント、末尾カンマは不可。1つのトップレベル値。",
+      "empty_handling": "空はE_SYNTAX。",
+      "default": ""
+    },
+    {
+      "id": "mode",
+      "label": "処理",
+      "type": "enum",
+      "required": true,
+      "constraints": "prettyまたはcompact。",
+      "empty_handling": "初期値。",
+      "default": "pretty"
+    },
+    {
+      "id": "indent",
+      "label": "字下げ",
+      "type": "integer",
+      "required": false,
+      "constraints": "1〜8のスペース数。prettyのみ。",
+      "empty_handling": "prettyの初期値は2。",
+      "default": 2,
+      "unit": "スペース"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "JSON構文を字句から検査し、値・キーの順序、数値の字面、文字列エスケープを保って構造外の空白だけを整形する。JavaScriptコードとして実行しない。"
+    },
+    {
+      "id": "R02",
+      "description": "prettyは入れ子1段ごとに指定スペース、改行LF、コロン後半角スペース1。compactは構造外の空白なし。重複キーは保持して警告し、どちらかの値に集約しない。"
+    },
+    {
+      "id": "R03",
+      "description": "構文エラーは1始まりの行・Unicodeスカラー位置と分類のみ表示する。現在の有効な出力だけ明示コピーできる。大入力上限や中断時は出力を確定しない。入出力を広告・通信・永続化・障害ログに残さない。"
+    }
+  ],
+  "output": [
+    {
+      "id": "json_out",
+      "description": "整形・圧縮結果または診断",
+      "format": "JSON文字列と位置・警告",
+      "constraints": "整数・指数・重複キーの出現順を保持。入力を文字どおり表示。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "processing",
+      "success",
+      "error",
+      "cancelled"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "現在のJSONの構文を検査して出力を生成する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "processing"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "copy",
+        "description": "明示操作で現在の有効な結果をプレーンテキストでコピーする。権限等で失敗したら完了表示を出さず、結果を保持して手動選択を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      },
+      {
+        "id": "finish",
+        "description": "現在の処理だけの完了・失敗を反映する。",
+        "from_states": [
+          "processing"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "cancel",
+        "description": "処理を安全に中断し未確定結果を破棄する。",
+        "from_states": [
+          "processing"
+        ],
+        "result_states": [
+          "cancelled"
+        ]
+      }
+    ],
+    "state_handling": "実行時点の入力だけを使用する。処理中は再実行・入力変更・配置削除・初期化・安全に行えない表示切替を制限し、理由と中断操作を表示。中断後の遅延完了や前回結果を表示しない。処理失敗時には直せる入力を保持する。未破棄内容の有無をパネルへ通知する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "枠で入力・モード・検査・主要結果を確認できる。長文表示は作業面内で移動し、拡大対応時も再処理しない。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。 安全に切り替えられない処理中は理由を表示し、完了または中断後に再開する。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_SYNTAX",
+      "condition": "空、未対応の構文または不完全JSON。",
+      "message": "JSONの構文を確認してください。",
+      "recovery": "行と列を見て入力を修正する。"
+    },
+    {
+      "id": "E_LIMIT",
+      "condition": "承認済みの入力文字数・深さ・作業上限超過。",
+      "message": "処理できるJSONの範囲を超えました。",
+      "recovery": "小さいJSONに分けるか現在の処理を中断する。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "json_text": "{\"x\":[1, true],\"空\":\"a b\"}"
+      },
+      "operation": "run → finish → copy",
+      "expected": "出力は {\n  \"x\": [\n    1,\n    true\n  ],\n  \"空\": \"a b\"\n}（末尾改行なし）。",
+      "rule_refs": [
+        "R01",
+        "R02",
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "json_text": "{ \"n\":9007199254740993, \"n\":1e+02 }",
+        "mode": "compact"
+      },
+      "operation": "run → finish",
+      "expected": "{\"n\":9007199254740993,\"n\":1e+02}。同じキー2個と通知を保持。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "json_text": "{\"a\":1,}"
+      },
+      "operation": "run → finish",
+      "expected": "E_SYNTAX、1行8列の閉じ括弧位置。原文やスタックを診断に転載せず出力なし。",
+      "rule_refs": [
+        "R01",
+        "R03"
+      ],
+      "error_refs": [
+        "E_SYNTAX"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "検証後の最大階層を1段超える入れ子"
+      },
+      "operation": "run → finish",
+      "expected": "E_LIMIT、部分・旧出力をコピーできない。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_LIMIT"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T05",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "json_text": "{\"marker\":\"SYNTHETIC_SESSION_VALUE_42\"}"
+      },
+      "operation": "run → finish → 明示copy前後を観測 → clear → 再読込",
+      "expected": "クリップボードは明示コピー時のみ変化。合成の値がURL、通信、ログ、広告・解析、永続ストレージにない。再読込時は空。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "storage",
+        "network"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [
+    {
+      "id": "V_SOURCE_1",
+      "description": "大整数・重複キーを整形で失わないこと、大入力上限、合成の機微値の非送信を確認。",
+      "expected": "大整数・指数・重複キーの出現と字面を入力と照合し、最小対象端末の文字数・深度の上限と中断を確認する。合成の機微値を送らない。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-JSON-WORKBENCH.validation_needed[0]"
+        }
+      ]
+    },
+    {
+      "id": "V_SOURCE_2",
+      "description": "合成の機微値が広告・外部通信・永続化・障害ログに残らないことと、コピー・出力の利用者操作の境界を確認する。",
+      "expected": "合成の目印が広告・通信・永続化・障害ログに出ないことを観測し、明示コピー前後と再読込で保持範囲を確認する。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-JSON-WORKBENCH.validation_needed[1]"
+        }
+      ]
+    },
+    {
+      "id": "V_CATALOG",
+      "description": "大整数・重複キーの情報を失わない整形、大入力上限、合成の機微値が広告・通信・永続化・障害ログに残らないこと、コピー・出力境界。",
+      "expected": "大整数・指数・重複キーの出現と字面を入力と照合し、最小対象端末の文字数・深度の上限と中断を確認する。合成の機微値を送らない。 合成の目印が広告・通信・永続化・障害ログに出ないことを観測し、明示コピー前後と再読込で保持範囲を確認する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "TOOL-JSON-WORKBENCH.validation_needed_summary"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q_JSON",
+      "question": "対象端末での最大文字数・階層・処理時間と診断のUnicode境界を決める。",
+      "reason": "入力規模と構造でメモリ需要が変わる。",
+      "resolve_stage": "REQ-005・事前技術検証",
+      "blocking": true
+    },
+    {
+      "id": "Q_GATE",
+      "question": "個別事前検証を通過した範囲で実装へ進めるか。",
+      "reason": "未達は範囲縮小案を承認後に再検証、または見送り。",
+      "resolve_stage": "技術選定後の事前技術検証・オーナー判断",
+      "blocking": true
+    }
+  ],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-JSON-WORKBENCH"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-JSON-WORKBENCH",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-JSON-WORKBENCH",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-02-AC01",
+      "note": "初期配置候補。公開済み・実操作対応かつ事前検証条件を満たした場合に限って初回配置する。保存済みパネルには自動追加しない。"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-07"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-10"
+    }
+  ]
+}

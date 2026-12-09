@@ -1,0 +1,259 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-WORKTIME-TOTAL",
+  "requirements_status": "approved",
+  "kind": "one_shot",
+  "description": "複数の作業時間を合算し、時間・分と十進時間を使い分ける。",
+  "search_keywords": [
+    "時間合計",
+    "時間変換",
+    "十進時間",
+    "工数集計"
+  ],
+  "usage": [
+    "期間を1行ずつ、時間:分または十進時間の共通形式で入力する。",
+    "合計分と希望した単位を確認する。"
+  ],
+  "input": [
+    {
+      "id": "values",
+      "label": "時間一覧",
+      "type": "array",
+      "required": true,
+      "constraints": "行は非負。時:分は分00〜59、時は24以上可。十進時間はASCIIの非負10進小数、指数なし。形式の混在は不可。",
+      "empty_handling": "空行は無視し有効行0はE_TIME。",
+      "default": []
+    },
+    {
+      "id": "input_mode",
+      "label": "入力形式",
+      "type": "enum",
+      "required": true,
+      "constraints": "hhmm、decimal_hour。",
+      "empty_handling": "初期値を適用。",
+      "default": "hhmm"
+    },
+    {
+      "id": "output_unit",
+      "label": "主出力",
+      "type": "enum",
+      "required": true,
+      "constraints": "hhmm、decimal_hour、minute。",
+      "empty_handling": "初期値を適用。",
+      "default": "hhmm"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "時:分を時×60＋分、十進時を値×60として正確に合計分へ換算。形式不一致・負・不正はE_TIME。十進時間の各行を丸めない。"
+    },
+    {
+      "id": "R02",
+      "description": "主出力が時:分の場合は合計分を0.5以上切上げで整数分に丸めて60で商と余りを表示。minuteとdecimal_hourは小数2桁へ0.5以上切上げ。元の合計が異なる場合は丸め適用を示す。"
+    }
+  ],
+  "output": [
+    {
+      "id": "time_total",
+      "description": "合計時間と換算",
+      "format": "時:分または単位付き数値",
+      "constraints": "日付・休憩・日またぎ・勤怠制度の自動判断をしない。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "success",
+      "error"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "入力の期間を合算する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "copy",
+        "description": "明示操作で現在の有効な結果をプレーンテキストでコピーする。権限等で失敗したら完了表示を出さず、結果を保持して手動選択を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      }
+    ],
+    "state_handling": "入力確定や再実行で旧結果を失効させる。失敗時は直せる入力を保持する。未破棄入力・結果があることをパネルに通知し、破棄を伴う削除・初期化は影響を表示して確認する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "一覧を縦に編集し、選択した単位と結果を並べる。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_TIME",
+      "condition": "空一覧、形式違い、分60以上、負または数値でない。",
+      "message": "時間の形式と値を確認してください。",
+      "recovery": "無効な行を修正して計算する。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "values": [
+          "1:40",
+          "0:50",
+          "24:00"
+        ]
+      },
+      "operation": "run",
+      "expected": "合計26:30、分なら1590、十進時なら26.50。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "values": [
+          "0.004",
+          "0.004",
+          "0.004"
+        ],
+        "input_mode": "decimal_hour",
+        "output_unit": "minute"
+      },
+      "operation": "run",
+      "expected": "0.012時間=0.72分。時:分への切替では0:01。行別丸めではない。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "values": [
+          "0:60"
+        ]
+      },
+      "operation": "run",
+      "expected": "E_TIME。誤って1時間に読み替えない。",
+      "rule_refs": [
+        "R01"
+      ],
+      "error_refs": [
+        "E_TIME"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [],
+  "open_questions": [],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-WORKTIME-TOTAL"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-WORKTIME-TOTAL",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-WORKTIME-TOTAL",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    }
+  ]
+}

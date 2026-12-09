@@ -1,0 +1,485 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-QUICK-TODO",
+  "requirements_status": "approved",
+  "kind": "persistent_widget",
+  "description": "当日の小さな作業を追加し、完了状態と並び順を一箇所で確認する。",
+  "search_keywords": [
+    "個人ToDo",
+    "作業リスト",
+    "タスクチェック",
+    "完了整理"
+  ],
+  "usage": [
+    "作業名と任意の期限を入力する。",
+    "並べ替え・完了整理を行い、必要な場合だけ一覧をこの端末に保存する。"
+  ],
+  "input": [
+    {
+      "id": "title",
+      "label": "作業名",
+      "type": "string",
+      "required": true,
+      "constraints": "空白だけでない1行プレーンテキスト。",
+      "empty_handling": "追加・名称保存では空を拒否。",
+      "default": ""
+    },
+    {
+      "id": "done",
+      "label": "完了状態",
+      "type": "boolean",
+      "required": true,
+      "constraints": "作業ごとの状態。",
+      "empty_handling": "追加時は未完了。",
+      "default": false
+    },
+    {
+      "id": "due",
+      "label": "期限",
+      "type": "date",
+      "required": false,
+      "constraints": "西暦のYYYY-MM-DD。年0001〜9999の実在日。時刻・UTC変換を含まない。",
+      "empty_handling": "未指定なら期限なし。"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "各操作は対象行のみを変更し、同名の行を別件として扱う。新規は未完了末尾。完了・未完了の切替で移動先末尾に置き、各グループ内の並べ替えはキーボードでも可能。"
+    },
+    {
+      "id": "R02",
+      "description": "期限は実在する日付または未指定。入力・表示はプレーンテキスト。空名・改行入り名称・無効期限はE_TASKで追加／変更しない。"
+    },
+    {
+      "id": "R03",
+      "description": "完了済みの整理は対象件数を確認して実行し、未完了に影響しない。既存の保存版を更新する際は別途明示保存を要求する。明示消去・配置削除・パネル初期化は対象の保存分も消去する。"
+    },
+    {
+      "id": "R04",
+      "description": "保存時はtitle、done、dueだけを許可。行順はこれらの配列順として表現する。面別で最後に成功した版を復元する。競合・障害・破損時に無断上書きしない。共有端末・非同期・データ消去の注意を表示し、通信・広告・ログへ内容を渡さない。"
+    }
+  ],
+  "output": [
+    {
+      "id": "list",
+      "description": "未完了・完了一覧と保存状態",
+      "format": "行別の作業名、完了状態、期限YYYY-MM-DDまたはなし",
+      "constraints": "期限の自動通知や優先順位は初期案には含めない。保存版と未保存編集を区別。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "success",
+      "error"
+    ],
+    "actions": [
+      {
+        "id": "add",
+        "description": "作業を未完了一覧の末尾へ追加する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready",
+          "error"
+        ]
+      },
+      {
+        "id": "update",
+        "description": "指定された項目だけの状態・内容を更新する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready",
+          "error"
+        ]
+      },
+      {
+        "id": "reorder",
+        "description": "現在のグループ内で行を移動する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "tidy",
+        "description": "件数と範囲を確認して、編集中の完了行だけを消去する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "save",
+        "description": "対象面の許可項目を確認して端末へ保存する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "restore",
+        "description": "当該面の既存保存内容を読み込む。",
+        "from_states": [
+          "ready"
+        ],
+        "result_states": [
+          "ready",
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "保存分・未保存分の消去対象を確認し実行する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready",
+          "success",
+          "error"
+        ]
+      }
+    ],
+    "state_handling": "未保存・保存済み・保存失敗を区別し、編集中と最後の保存成功版を混同しない。保存・消去要求の競合は成功扱いしない。表示切替は同じ状態を保ち、別作業面への転送を行わない。処理・保存確定中の二重操作を抑止し、未保存有無をパネルへ通知する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "追加欄と未完了・完了群を縦表示。作業名・期限・切替ラベルを狭幅で読め、ドラッグ以外で並べ替え可能。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "explicit_opt_in",
+    "content_fields": [
+      "title",
+      "done",
+      "due"
+    ],
+    "save_trigger": "承認・技術検証通過後、利用者が保存対象を確認して明示的に「端末に保存」を選んだ場合だけ、許可フィールドの確定内容を同一領域に一括保存する。編集・完了・拡大で自動保存しない。完了整理は作業中の編集とし、確定内容は再度明示保存を選んだ時だけ更新する。",
+    "lifetime": {
+      "reload": "最後に明示保存が成功した値のみ復元する。未保存編集は復元せず、破棄を伴う場合に可能な範囲で案内する。",
+      "navigation": "個別ページとパネル間の移動で編集中データを移送しない。未保存編集中の離脱は破棄の影響を案内する。",
+      "clear": "保存分と作業中の内容を示して確認後、その作業面の当該内容だけを消去する。取消では変更しない。",
+      "remove": "影響を示し確認後、該当配置の保存分と編集中の内容を消去する。再追加は空から。個別ページ側は維持する。",
+      "reset": "パネル初期化ではパネルの保存分・作業中内容を確認後に消去する。個別ページ側、他サイト、明示出力物は対象外。"
+    },
+    "scope_and_sharing": "ToDo一覧は個別ページ用と当該配置用を分離し共有しない。別ブラウザ・端末と同期しない。共有端末の同一プロファイルでは他者も閲覧でき、サイトデータ消去で失われる。広告・解析・ログ・通信への内容送出は禁止。",
+    "failure_handling": "保存・消去操作が失敗した場合は成功表示せず、最後に確認できた保存状態と未保存内容を区別する。競合・破損・未知版は上書きや削除をせず、再読込・確認を伴う消去・一時作業を案内する。複数タブで同時編集の保証はしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_TASK",
+      "condition": "作業名が空または改行を含む、もしくは期限が実在しない。",
+      "message": "作業名または期限を確認してください。",
+      "recovery": "名称か期限を修正する。"
+    },
+    {
+      "id": "E_SAVE",
+      "condition": "保存失敗または古い保存版の競合を検出。",
+      "message": "端末に保存できませんでした。編集中の内容は未保存です。",
+      "recovery": "保存領域を確認して再試行。競合時は既存版を無断で上書きせず、破棄の影響を見て再読込する。"
+    },
+    {
+      "id": "E_CLEAR",
+      "condition": "明示消去・配置削除・初期化に伴う対象保存内容の消去に失敗。",
+      "message": "端末の保存内容を消去できませんでした。",
+      "recovery": "消去成功として閉じず、残存の可能性を表示して再試行する。"
+    },
+    {
+      "id": "E_LOAD",
+      "condition": "保存内容が破損、未知版または読み取り不能。",
+      "message": "保存内容を確認できません。",
+      "recovery": "保存内容を上書きしない一時編集または、影響を確認したうえで復旧・消去へ進む。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "rows": [
+          {
+            "title": "甲"
+          },
+          {
+            "title": "甲"
+          },
+          {
+            "title": "乙",
+            "due": "2028-02-29"
+          }
+        ]
+      },
+      "operation": "add → 2行目のみ完了update → 乙を先頭へreorder → save → restore",
+      "expected": "未完了は乙、1行目の甲の順。完了は2行目の甲だけ。期限と順序保持。別面は変更なし。",
+      "rule_refs": [
+        "R01",
+        "R02",
+        "R04"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "storage"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "両行を明示保存済み。",
+      "input": {
+        "pending": [
+          "甲"
+        ],
+        "done": [
+          "乙"
+        ]
+      },
+      "operation": "tidyを取消 → tidy確定 → 保存しないまま再読込",
+      "expected": "取消は2件維持。確定直後は未完了の甲のみ。再読込では元の保存版の完了乙も復元。",
+      "rule_refs": [
+        "R03",
+        "R04"
+      ],
+      "error_refs": [],
+      "targets": [
+        "widget",
+        "storage"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixtures": [
+          {
+            "title": " ",
+            "due": ""
+          },
+          {
+            "title": "甲",
+            "due": "2026-02-29"
+          }
+        ]
+      },
+      "operation": "各条件で add",
+      "expected": "E_TASK、既存一覧を変更しない。",
+      "rule_refs": [
+        "R02"
+      ],
+      "error_refs": [
+        "E_TASK"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "別タブが新版保存済み、またはストレージ書込不可"
+      },
+      "operation": "update → save",
+      "expected": "E_SAVE。旧タブは未保存。保存済み一覧の無断上書きなし。",
+      "rule_refs": [
+        "R04"
+      ],
+      "error_refs": [
+        "E_SAVE"
+      ],
+      "targets": [
+        "widget",
+        "storage",
+        "network"
+      ]
+    },
+    {
+      "id": "T05",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "削除の失敗を注入"
+      },
+      "operation": "clear",
+      "expected": "E_CLEAR、消去済みと表示しない。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_CLEAR"
+      ],
+      "targets": [
+        "widget",
+        "storage"
+      ]
+    },
+    {
+      "id": "T06",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "未知版または壊れた一覧"
+      },
+      "operation": "restore",
+      "expected": "E_LOAD。空一覧で上書きしない。",
+      "rule_refs": [
+        "R04"
+      ],
+      "error_refs": [
+        "E_LOAD"
+      ],
+      "targets": [
+        "widget",
+        "storage"
+      ]
+    },
+    {
+      "id": "T07",
+      "type": "boundary",
+      "preconditions": "面ごとに明示保存した状態。",
+      "input": {
+        "panelTask": "P-合成",
+        "individualTask": "I-合成"
+      },
+      "operation": "配置削除を確定 → 再追加 → 初期化",
+      "expected": "Pは復元しない。Iは個別ページに残る。明示保存対象外の内容・タスク名がログと通信に出ない。",
+      "rule_refs": [
+        "R03",
+        "R04"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "storage",
+        "network"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [
+    {
+      "id": "V_SOURCE_1",
+      "description": "保存範囲を「作業名、状態、任意の期限を端末内に保存する想定。保存状態を表示し、消去操作を備える。同期は想定しない。」に限定したとき、再読込・複数タブ・明示消去・共有端末・消失時・障害ログや通信を合成入力で確認する。",
+      "expected": "作業名・状態・期限以外の業務情報が保存されないこと、面が分離されること、再読込・複数タブ・保存失敗・消去・共有端末・ブラウザ消去の状態を観測する。合成データを広告・障害ログ・通信に送らない。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-QUICK-TODO.validation_needed[0]"
+        }
+      ]
+    },
+    {
+      "id": "V_CATALOG",
+      "description": "作業名・状態・任意期限だけを保存する想定、保存状態表示・消去、同期なし。",
+      "expected": "作業名・状態・期限以外の業務情報が保存されないこと、面が分離されること、再読込・複数タブ・保存失敗・消去・共有端末・ブラウザ消去の状態を観測する。合成データを広告・障害ログ・通信に送らない。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "TOOL-QUICK-TODO.validation_needed_summary"
+        }
+      ]
+    },
+    {
+      "id": "V_CATEGORY",
+      "description": "条件付き常設型の保存範囲、再読込・複数タブ・明示消去・共有端末・消失時・障害ログや通信を合成入力で確認。",
+      "expected": "合成の入力または設定だけで、再読込・明示消去・配置削除・初期化・ブラウザデータ消去・共有端末を再現する。対象外フィールドは復元しない。競合・保存失敗・破損・未知版で勝手に上書きせず、広告・障害ログ・外部通信に内容を渡さない。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "common_validation_by_category.work_management"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q_TODO_LIMIT",
+      "question": "件数・名称長・保存寿命の上限を定める。",
+      "reason": "容量・利用端末・保存競合は後工程で検証する。",
+      "resolve_stage": "REQ-005・事前技術検証",
+      "blocking": true
+    },
+    {
+      "id": "Q_GATE",
+      "question": "個別事前検証を通過した範囲で実装へ進めるか。",
+      "reason": "未達は範囲縮小案を承認後に再検証、または見送り。",
+      "resolve_stage": "技術選定後の事前技術検証・オーナー判断",
+      "blocking": true
+    }
+  ],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-QUICK-TODO"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-QUICK-TODO",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-QUICK-TODO",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-01"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-10"
+    }
+  ]
+}
