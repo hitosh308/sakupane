@@ -1,0 +1,479 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-PDF-SPLIT",
+  "requirements_status": "approved",
+  "kind": "file",
+  "description": "複数ページPDFから提出・共有する必要範囲を切り出し、指定グループごとに別PDFにする。",
+  "search_keywords": [
+    "PDF分割",
+    "PDF切り出し",
+    "ページ抽出",
+    "ページ範囲"
+  ],
+  "usage": [
+    "PDFを選んで物理ページ番号を確認する。",
+    "グループに範囲を指定し、プレビュー後にグループごとのPDFを取得する。"
+  ],
+  "input": [
+    {
+      "id": "pdf",
+      "label": "分割元PDF",
+      "type": "file",
+      "required": true,
+      "constraints": "1ページ以上の単一PDF。物理順は1始まり。暗号化・署名・破損は判定する。",
+      "empty_handling": "未選択はE_INPUT。"
+    },
+    {
+      "id": "groups",
+      "label": "出力グループ",
+      "type": "array",
+      "required": true,
+      "constraints": "1グループ以上。各グループは1以上のページ番号または閉区間の列。空グループ禁止。",
+      "empty_handling": "未指定はE_RANGE。",
+      "default": [],
+      "unit": "ページ"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "閉区間a–bはa、…、bに展開し、指定順でグループ別に出力する。重複は同一グループ内でエラー、別グループ間では独立した出力として許容する。範囲外、0、逆向、空はE_RANGE。"
+    },
+    {
+      "id": "R02",
+      "description": "暗号化・署名付き・破損はE_INPUTで停止する。ページ内容、回転、サイズを維持し、しおり・リンク・注釈・フォーム・メタデータ等の未承認損失がある場合は出力前に中止する。"
+    },
+    {
+      "id": "R_FILE_RUN",
+      "description": "実行時の入力と設定でブラウザ内処理し、元入力を変更せず検証済みの新規出力だけを取得可能にする。中断・容量超過・I/O失敗で部分出力や前回出力を配布しない。"
+    }
+  ],
+  "output": [
+    {
+      "id": "parts",
+      "description": "グループ別PDFと採用範囲",
+      "format": "グループ順の新規PDF、1始まりの範囲一覧",
+      "constraints": "部分成功を配布しない。元ファイルを上書きしない。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "processing",
+      "success",
+      "error",
+      "cancelled"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "現在の設定でファイル処理を開始する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "processing"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "download",
+        "description": "明示操作で現在の有効な結果を新規ファイルとしてブラウザの取得機能へ渡す。端末への保存完了は推測せず、開始できなければ理由と再試行を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      },
+      {
+        "id": "finish",
+        "description": "現在の処理だけの完了・失敗を反映する。",
+        "from_states": [
+          "processing"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "cancel",
+        "description": "処理を安全に中断し未確定結果を破棄する。",
+        "from_states": [
+          "processing"
+        ],
+        "result_states": [
+          "cancelled"
+        ]
+      }
+    ],
+    "state_handling": "実行時点の入力だけを使用する。処理中は再実行・入力変更・配置削除・初期化・安全に行えない表示切替を制限し、理由と中断操作を表示。中断後の遅延完了や前回結果を表示しない。処理失敗時には直せる入力を保持する。未破棄内容の有無をパネルへ通知する。"
+  },
+  "widget": {
+    "mode": "expanded",
+    "display_requirements": "枠に選択と状態、拡大に範囲編集・ページ一覧・実行・取得を配置。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内の状態を維持してパネル内拡大し、復帰時に元の位置・サイズを保持する。編集・表示切替で再処理しない。 安全に切り替えられない処理中は理由を表示し、完了または中断後に再開する。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_INPUT",
+      "condition": "未選択、非PDF、破損、署名・暗号化付き、または保持範囲未承認の特殊構造。",
+      "message": "このPDFを分割できません。",
+      "recovery": "対象条件を確認し適合するPDFを選び直す。"
+    },
+    {
+      "id": "E_RANGE",
+      "condition": "ページ番号・閉区間・グループが不正。",
+      "message": "ページ範囲を確認してください。",
+      "recovery": "該当グループを修正する。"
+    },
+    {
+      "id": "E_USE_LIMIT",
+      "condition": "承認後に定める入力・展開・出力上限超過。",
+      "message": "処理できる範囲を超えました。",
+      "recovery": "ファイルや処理範囲を小さくして再度選ぶ。"
+    },
+    {
+      "id": "E_IO",
+      "condition": "入力を読み取れない、または出力生成に失敗。",
+      "message": "ファイルの読み込みまたは書き出しに失敗しました。",
+      "recovery": "入力を選び直すか再試行する。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "pages": [
+          "P1",
+          "P2",
+          "P3",
+          "P4"
+        ],
+        "groups": [
+          [
+            "2-3",
+            "1"
+          ],
+          [
+            "3",
+            "4"
+          ]
+        ]
+      },
+      "operation": "run → finish → download",
+      "expected": "出力1はP2,P3,P1、出力2はP3,P4。範囲一覧は[2,3,1]と[3,4]。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "pages": [
+          "P1"
+        ],
+        "groups": [
+          [
+            "1"
+          ]
+        ]
+      },
+      "operation": "run → finish",
+      "expected": "1ページの新規PDF。",
+      "rule_refs": [
+        "R01"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "pages": [
+          "P1",
+          "P2"
+        ],
+        "groups_cases": [
+          [
+            "0"
+          ],
+          [
+            "3"
+          ],
+          [
+            "2-1"
+          ],
+          [
+            "1-2",
+            "2"
+          ],
+          []
+        ]
+      },
+      "operation": "各ケースで run → finish",
+      "expected": "全ケースE_RANGE。出力なし。",
+      "rule_refs": [
+        "R01"
+      ],
+      "error_refs": [
+        "E_RANGE"
+      ],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixtures": [
+          "壊れたページ参照",
+          "合成署名付き",
+          "保護付き"
+        ]
+      },
+      "operation": "各試料で run → finish",
+      "expected": "E_INPUT。安全に処理できない理由と選び直しを表示。",
+      "rule_refs": [
+        "R02"
+      ],
+      "error_refs": [
+        "E_INPUT"
+      ],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T05",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "検証後に定める入力上限を最小単位で1超える合成ファイル"
+      },
+      "operation": "run → finish",
+      "expected": "E_USE_LIMIT。部分出力も旧結果も取得できない。",
+      "rule_refs": [
+        "R_FILE_RUN"
+      ],
+      "error_refs": [
+        "E_USE_LIMIT"
+      ],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T06",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "有効な合成ファイルの書き出し処理を失敗させる"
+      },
+      "operation": "run → finish",
+      "expected": "E_IO。失敗表示、出力未生成。入力を選び直せる。",
+      "rule_refs": [
+        "R_FILE_RUN"
+      ],
+      "error_refs": [
+        "E_IO"
+      ],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T07",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "現在の処理を完了直前で遅延できる合成ファイル"
+      },
+      "operation": "run → 安全でない復帰を試す → cancel → 遅延完了 → clear",
+      "expected": "中断までは表示切替を制限。遅延完了でも取得不可。clear後は一覧・プレビュー・出力が消える。元の合成入力のSHA-256は開始前と一致。",
+      "rule_refs": [
+        "R_FILE_RUN"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded",
+        "storage"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [
+    {
+      "id": "V_SOURCE_1",
+      "description": "合成入力で「重複範囲とページ番号の起点」を試験する。共通確認はPDFの暗号化/署名、破損、書出しの互換性、複数ページのメモリ上限と中断。個別の実装論点は「ページ番号起点と複数範囲をPDFページ処理で共有」。",
+      "expected": "4ページPDFで1始まり・閉区間と同一／別グループの重複を検証。暗号化、署名、破損を識別し、対応ビューアで出力ページ・回転・サイズを確認。複数ページのメモリ上限と中断を確認する。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-PDF-SPLIT.validation_needed[0]"
+        }
+      ]
+    },
+    {
+      "id": "V_CATALOG",
+      "description": "重複範囲・ページ番号の起点・複数範囲。",
+      "expected": "4ページPDFで1始まり・閉区間と同一／別グループの重複を検証。暗号化、署名、破損を識別し、対応ビューアで出力ページ・回転・サイズを確認。複数ページのメモリ上限と中断を確認する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "TOOL-PDF-SPLIT.validation_needed_summary"
+        }
+      ]
+    },
+    {
+      "id": "V_CATEGORY",
+      "description": "暗号化・署名、破損、書出し互換、複数ページのメモリ上限・中断。",
+      "expected": "合成の暗号化・署名・破損資料を区別し、承認範囲外は成功出力ゼロ。複数ページを所定の順番で出力し、対象ビューアで開いて内容を照合する。最小想定端末で件数・ページ数・総バイトの許容域とメモリ停止点を記録し、中断で取得可能な途中出力が残らないことを確認する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "common_validation_by_category.pdf"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q_PDF_LIMIT",
+      "question": "対象端末・ビューアと入力件数、ページ数、合計バイト、作業メモリの上限をどう定めるか。",
+      "reason": "未確認の端末で安全に処理・中断できる量は未確定。",
+      "resolve_stage": "REQ-005・事前技術検証",
+      "blocking": true
+    },
+    {
+      "id": "Q_SPLIT",
+      "question": "特殊構造付きPDFの具体的な対応範囲を技術検証で確定する。同一出力内の重複拒否・別出力間の重複許可と署名・暗号化・破損PDFの拒否は承認済み。",
+      "reason": "意図したページ複製と誤指定を区別し、文書構造の欠落を防ぐ。",
+      "resolve_stage": "事前技術検証・オーナー判断",
+      "blocking": true
+    },
+    {
+      "id": "Q_GATE",
+      "question": "個別事前検証を通過した範囲で実装へ進めるか。",
+      "reason": "未達は範囲縮小案を承認後に再検証、または見送り。",
+      "resolve_stage": "技術選定後の事前技術検証・オーナー判断",
+      "blocking": true
+    }
+  ],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-PDF-SPLIT"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-PDF-SPLIT",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-PDF-SPLIT",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-02"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-10"
+    }
+  ]
+}

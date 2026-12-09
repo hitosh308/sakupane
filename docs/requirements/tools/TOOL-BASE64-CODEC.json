@@ -1,0 +1,383 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-BASE64-CODEC",
+  "requirements_status": "approved",
+  "kind": "one_shot",
+  "description": "短いUTF-8文字列または明示した16進バイト列をBase64表現へ変換し、復号結果を安全に確認する。初期は文字入力とテキスト出力に限定し、小ファイルの直接入出力は対象外。",
+  "search_keywords": [
+    "Base64変換",
+    "Base64URL",
+    "Base64デコード",
+    "バイト変換"
+  ],
+  "usage": [
+    "標準型かURL安全型、変換方向を選ぶ。",
+    "結果を確認し、利用者が明示コピーする。"
+  ],
+  "input": [
+    {
+      "id": "input",
+      "label": "文字列またはバイト列",
+      "type": "string",
+      "required": true,
+      "constraints": "encode_textはUTF-8文字列。encode_hexは各バイト0〜FFを2桁16進で連結。decodeは選択アルファベットのBase64。ファイルの直接選択・読込は対象外。",
+      "empty_handling": "空は長さ0の結果。",
+      "default": ""
+    },
+    {
+      "id": "mode",
+      "label": "操作",
+      "type": "enum",
+      "required": true,
+      "constraints": "encode_text、encode_hex、decode。",
+      "empty_handling": "初期値。",
+      "default": "encode_text"
+    },
+    {
+      "id": "variant",
+      "label": "変種",
+      "type": "enum",
+      "required": true,
+      "constraints": "standardまたはurl。",
+      "empty_handling": "初期値。",
+      "default": "standard"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "標準型は+/を使用し出力パディングあり。URL安全型は-_を使用し出力パディングなし。復号で標準は規定の長さとパディングを要求し、URL型は適正なパディングあり／なしを受付。混在字、空白、非正準の余剰ビットは拒否。"
+    },
+    {
+      "id": "R02",
+      "description": "復号バイト数と大文字16進を表示する。厳密UTF-8の場合だけテキストプレビューを出す。0バイトは空と表示し、バイナリは文字化け等に置き換えない。内容はテキストとしてのみ表示する。"
+    },
+    {
+      "id": "R03",
+      "description": "確定した閾値をもとに復号前の入力長・復号長を制限し、超過や中断では出力を作らない。業務入出力・ログ・広告・解析・通信・永続化に内容を渡さない。"
+    }
+  ],
+  "output": [
+    {
+      "id": "value",
+      "description": "Base64文字列またはバイト数・16進・UTF-8表示",
+      "format": "プレーンテキスト",
+      "constraints": "テキスト表示と明示コピーのみ。ファイルへの直接復号出力・ダウンロード、能動コンテンツとしての表示、自動クリップボード書込を行わない。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "processing",
+      "success",
+      "error",
+      "cancelled"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "選択した入出力を変換する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "processing"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "copy",
+        "description": "明示操作で現在の有効な結果をプレーンテキストでコピーする。権限等で失敗したら完了表示を出さず、結果を保持して手動選択を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      },
+      {
+        "id": "finish",
+        "description": "現在の処理だけの完了・失敗を反映する。",
+        "from_states": [
+          "processing"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "cancel",
+        "description": "処理を安全に中断し未確定結果を破棄する。",
+        "from_states": [
+          "processing"
+        ],
+        "result_states": [
+          "cancelled"
+        ]
+      }
+    ],
+    "state_handling": "実行時点の入力だけを使用する。処理中は再実行・入力変更・配置削除・初期化・安全に行えない表示切替を制限し、理由と中断操作を表示。中断後の遅延完了や前回結果を表示しない。処理失敗時には直せる入力を保持する。未破棄内容の有無をパネルへ通知する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "主要変換を枠で実行し、狭幅では長い結果を折返しまたは表示面内で移動。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。 安全に切り替えられない処理中は理由を表示し、完了または中断後に再開する。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_CODEC",
+      "condition": "アルファベット、長さ、余剰ビット、16進またはUnicodeが不正。",
+      "message": "入力形式を確認してください。",
+      "recovery": "変種を合わせ、入力内容と表示した不正位置を確認する。"
+    },
+    {
+      "id": "E_LIMIT",
+      "condition": "承認後の入力長・復号長・作業上限を超過。",
+      "message": "変換できる長さを超えました。",
+      "recovery": "小さいデータを入力する。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "input": "あ",
+        "mode": "encode_text"
+      },
+      "operation": "run → finish",
+      "expected": "UTF-8 E3 81 82から44GC。同じ文字列をdecodeで1文字「あ」、3バイト、E38182。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "input": "_w",
+        "mode": "decode",
+        "variant": "url"
+      },
+      "operation": "run → finish",
+      "expected": "1バイト・FF、UTF-8プレビューなし。空の場合は0バイト。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "inputs": [
+          "TR==",
+          "T*==",
+          "TQ",
+          " TQ=="
+        ],
+        "mode": "decode",
+        "variant": "standard"
+      },
+      "operation": "各入力で run → finish",
+      "expected": "全例E_CODEC。TR==は余剰ビットが0でない。部分出力なし。",
+      "rule_refs": [
+        "R01"
+      ],
+      "error_refs": [
+        "E_CODEC"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "承認済み復号長を1バイト超える合成入力"
+      },
+      "operation": "run → finish",
+      "expected": "E_LIMIT、復号結果や途中プレビューなし。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_LIMIT"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T05",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "文字列<b>合成</b>の正規Base64"
+      },
+      "operation": "run → finish → 明示コピーせず再読込",
+      "expected": "タグが表示文字のまま。通信・永続化なし。再読込時は空。",
+      "rule_refs": [
+        "R02",
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "storage",
+        "network"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [
+    {
+      "id": "V_SOURCE_1",
+      "description": "復号で巨大展開しない上限、復号内容が能動表示・保存・通信されないことを検証。",
+      "expected": "対象端末で最大入力・復号長を決める。上限前後・不正な桁・終了直前の中断を確認し、復号した合成マークアップを実行・自動保存・通信せず明示コピーに限る。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-BASE64-CODEC.validation_needed[0]"
+        }
+      ]
+    },
+    {
+      "id": "V_CATALOG",
+      "description": "復号の展開上限、復号内容の能動表示・自動保存・通信を防止。",
+      "expected": "対象端末で最大入力・復号長を決める。上限前後・不正な桁・終了直前の中断を確認し、復号した合成マークアップを実行・自動保存・通信せず明示コピーに限る。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "TOOL-BASE64-CODEC.validation_needed_summary"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q_BASE64_LIMIT",
+      "question": "標準型・URL安全型、UTF-8文字列・16進バイト列の入力、復号結果の16進・厳密UTF-8表示に限定する方針は承認済み。対象端末で安全な入力・出力・展開上限を検証して確定する。",
+      "reason": "入力長に応じた展開・表示負荷と受け手の形式の違いがある。",
+      "resolve_stage": "REQ-005・事前技術検証・オーナー判断",
+      "blocking": true
+    },
+    {
+      "id": "Q_GATE",
+      "question": "個別事前検証を通過した範囲で実装へ進めるか。",
+      "reason": "未達は範囲縮小案を承認後に再検証、または見送り。",
+      "resolve_stage": "技術選定後の事前技術検証・オーナー判断",
+      "blocking": true
+    }
+  ],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-BASE64-CODEC"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-BASE64-CODEC",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-BASE64-CODEC",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-07"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "R004-04"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-10"
+    }
+  ]
+}

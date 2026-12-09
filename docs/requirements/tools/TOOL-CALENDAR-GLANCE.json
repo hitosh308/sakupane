@@ -1,0 +1,364 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-CALENDAR-GLANCE",
+  "requirements_status": "approved",
+  "kind": "persistent_widget",
+  "description": "予定を登録せずに、今月・前後月の曜日や任意の日付を手早く確認する。",
+  "search_keywords": [
+    "月間カレンダー",
+    "ミニカレンダー",
+    "日付確認",
+    "週の始まり"
+  ],
+  "usage": [
+    "今月から前後に移動し日付を選択する。",
+    "必要なら月曜始まり／日曜始まりを選択して現在の面に確定する。"
+  ],
+  "input": [
+    {
+      "id": "week_start",
+      "label": "週開始曜日",
+      "type": "enum",
+      "required": false,
+      "constraints": "mondayまたはsunday。保存可能な非機微設定は週開始曜日だけ。",
+      "empty_handling": "初期値はmonday。",
+      "default": "monday"
+    },
+    {
+      "id": "selected",
+      "label": "選択日",
+      "type": "date",
+      "required": false,
+      "constraints": "西暦のYYYY-MM-DD。年0001〜9999の実在日。時刻・UTC変換を含まない。",
+      "empty_handling": "未選択なら表示だけ。"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "端末のローカル暦に従って初回の現在月を表示する。前後月は暦月単位で変え、端末日付を読み直して今日マーカーを更新する。年越し・うるう年に対応する。"
+    },
+    {
+      "id": "R02",
+      "description": "選択日は表示月内の実在日。月移動では選択を解除し、今日は今日の月内にある時だけ別表示する。週開始曜日に従って先頭の空き位置を決め、前後月の日付は選択対象にしない。"
+    },
+    {
+      "id": "R03",
+      "description": "週開始設定だけ確定保存できる。閲覧月・選択日は再読込で復元しない。設定競合・破損時には旧版を消さず、保存・消去失敗を成功と表示しない。"
+    }
+  ],
+  "output": [
+    {
+      "id": "calendar",
+      "description": "月グリッド・今日・選択日",
+      "format": "年月、曜日順、日セル、選択日YYYY-MM-DDまたは未選択",
+      "constraints": "色だけで今日・選択を区別しない。祝日・イベント・外部参照なし。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "success",
+      "error"
+    ],
+    "actions": [
+      {
+        "id": "month",
+        "description": "前月・翌月・今月へ移動し日付を再描画する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success"
+        ]
+      },
+      {
+        "id": "select",
+        "description": "表示月の実在日を選択する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "set_week",
+        "description": "現在面の週開始曜日を選択して確定する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "月と選択日を戻す。週開始設定の消去は確認して行う。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready",
+          "error"
+        ]
+      }
+    ],
+    "state_handling": "入力確定や再実行で旧結果を失効させる。失敗時は直せる入力を保持する。未破棄入力・結果があることをパネルに通知し、破棄を伴う削除・初期化は影響を表示して確認する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "7曜日と年月移動・今月ボタンを読める面積を確保する。曜日と日付は読み上げで区別でき、狭幅では前後ナビゲーションを上段に置く。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。"
+  },
+  "data_policy": {
+    "settings_fields": [
+      "week_start"
+    ],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "技術検証通過後は利用者が週開始曜日を明示確定した場合だけ非機微設定として端末に記録する。閲覧月、選択日、PC時刻の履歴は保存しない。",
+    "lifetime": {
+      "reload": "保存済みの週開始曜日だけ適用し、閲覧月は現在の端末ローカル月、選択なしに戻る。",
+      "navigation": "閲覧・選択は破棄。週開始曜日だけ現在の面で再利用。パネル内拡大は同じ状態を維持。",
+      "clear": "閲覧月・選択日をクリアし、確認して週開始設定を消去した場合は月曜始まりへ戻る。",
+      "remove": "当該配置で保存した週開始曜日と揮発状態を消去する。",
+      "reset": "パネル分の設定と揮発状態を確認後に消去し、個別ページ側の設定は維持。"
+    },
+    "scope_and_sharing": "個別ページと配置に別々の週開始曜日を保存する。個別ページから閲覧月や選択日をパネルへ転送しない。共有端末のプロファイル単位。同期・クラウド保存なし。",
+    "failure_handling": "設定保存・消去失敗を成功表示しない。初期値と一時変更で利用継続可能。競合・未知版は上書きせず、復旧案内を出す。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_DATE",
+      "condition": "日付が必須条件を満たさない、存在しない、または許可範囲外。",
+      "message": "日付と計算範囲を確認してください。",
+      "recovery": "実在する西暦日付と許可された範囲を入力する。"
+    },
+    {
+      "id": "E_SAVE",
+      "condition": "保存失敗または古い保存版の競合を検出。",
+      "message": "端末に保存できませんでした。編集中の内容は未保存です。",
+      "recovery": "保存領域を確認して再試行。競合時は既存版を無断で上書きせず、破棄の影響を見て再読込する。"
+    },
+    {
+      "id": "E_CLEAR",
+      "condition": "明示消去・配置削除・初期化に伴う対象保存内容の消去に失敗。",
+      "message": "端末の保存内容を消去できませんでした。",
+      "recovery": "消去成功として閉じず、残存の可能性を表示して再試行する。"
+    },
+    {
+      "id": "E_LOAD",
+      "condition": "保存内容が破損、未知版または読み取り不能。",
+      "message": "保存内容を確認できません。",
+      "recovery": "保存内容を上書きしない一時編集または、影響を確認したうえで復旧・消去へ進む。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "clock": "2024-02-15T12:00:00+09:00",
+        "week_start": "monday",
+        "selected": "2024-02-29"
+      },
+      "operation": "今月を表示 → select",
+      "expected": "最初の週の月火水は空欄、1日は木曜。29日が存在。今日15日、選択29日が別に識別可能。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "clock": "2026-12-31T23:59:00+09:00"
+      },
+      "operation": "翌月へmonth → 端末時刻を翌日0:01に変更 → 今月へmonth",
+      "expected": "2027年1月を表示。日付更新後は1日を今日として表示し、旧月の選択日は引き継がない。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "clock": "2024-02-15T12:00:00+09:00",
+        "week_start": "sunday",
+        "selected": "2024-03-01"
+      },
+      "operation": "set_week → 3月へmonth → select → 再読込",
+      "expected": "週開始は日曜、2024年2月へ戻り選択なし。保存対象に3月または選択日の値がない。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "widget",
+        "storage"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "selected": "2024-02-30"
+      },
+      "operation": "2024年2月表示中に select",
+      "expected": "E_DATE。3月に補正せず選択なし。",
+      "rule_refs": [
+        "R02"
+      ],
+      "error_refs": [
+        "E_DATE"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T05",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "古いタブの確定、消去拒否、未知版設定の3ケース"
+      },
+      "operation": "set_week、clearの設定消去、再読込を一つずつ実施",
+      "expected": "順にE_SAVE、E_CLEAR、E_LOAD。成功扱いも無断上書きもなく、一時表示で利用できる。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_SAVE",
+        "E_CLEAR",
+        "E_LOAD"
+      ],
+      "targets": [
+        "widget",
+        "storage"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [
+    {
+      "id": "V_SOURCE_1",
+      "description": "保存範囲を「任意の週開始曜日設定のみ。閲覧日は永続化不要を端末内に保存する想定。保存状態を表示し、消去操作を備える。同期は想定しない。」に限定したとき、再読込・複数タブ・明示消去・共有端末・消失時・障害ログや通信を合成入力で確認する。",
+      "expected": "週開始曜日だけ再読込で復元し、別面と同期しない。選択日・閲覧月を残さず、複数タブ・明示消去・共有端末・ブラウザ消去・ログや通信を各ケースで確認する。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-CALENDAR-GLANCE.validation_needed[0]"
+        }
+      ]
+    },
+    {
+      "id": "V_CATALOG",
+      "description": "任意の週開始曜日設定のみ保存する想定、閲覧日は永続化不要、保存状態表示・消去、同期なし。",
+      "expected": "週開始曜日だけ再読込で復元し、別面と同期しない。選択日・閲覧月を残さず、複数タブ・明示消去・共有端末・ブラウザ消去・ログや通信を各ケースで確認する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "TOOL-CALENDAR-GLANCE.validation_needed_summary"
+        }
+      ]
+    },
+    {
+      "id": "V_CATEGORY",
+      "description": "条件付き常設型の保存範囲、再読込・複数タブ・明示消去・共有端末・消失時・障害ログや通信を合成入力で確認。",
+      "expected": "合成の入力または設定だけで、再読込・明示消去・配置削除・初期化・ブラウザデータ消去・共有端末を再現する。対象外フィールドは復元しない。競合・保存失敗・破損・未知版で勝手に上書きせず、広告・障害ログ・外部通信に内容を渡さない。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "common_validation_by_category.work_management"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q_GATE",
+      "question": "個別事前検証を通過した範囲で実装へ進めるか。",
+      "reason": "未達は範囲縮小案を承認後に再検証、または見送り。",
+      "resolve_stage": "技術選定後の事前技術検証・オーナー判断",
+      "blocking": true
+    }
+  ],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-CALENDAR-GLANCE"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-CALENDAR-GLANCE",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-CALENDAR-GLANCE",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-02-AC01",
+      "note": "初期配置候補。公開済み・実操作対応かつ事前検証条件を満たした場合に限って初回配置する。保存済みパネルには自動追加しない。"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-01"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-10"
+    }
+  ]
+}

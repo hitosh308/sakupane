@@ -1,0 +1,344 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-TEXT-LENGTH",
+  "requirements_status": "approved",
+  "kind": "one_shot",
+  "description": "複数の原稿欄を別々に数え、掲載先ごとの上限まで残り何文字・何バイトかを確認する。",
+  "search_keywords": [
+    "文字数カウント",
+    "文字数制限",
+    "原稿チェック",
+    "UTF-8バイト数"
+  ],
+  "usage": [
+    "原稿を1欄以上入力し、必要な欄だけ上限を指定する。",
+    "数え方と改行の扱いを選び、欄別の数・残り・超過を確認する。"
+  ],
+  "input": [
+    {
+      "id": "entries",
+      "label": "原稿欄",
+      "type": "array",
+      "required": true,
+      "constraints": "1欄以上。各欄は任意のラベル、本文文字列、任意の上限（0以上の整数、選択方式と同単位）。上限は欄単位。",
+      "empty_handling": "欄未入力は区別し、空の本文は0。上限未指定は比較なし。",
+      "default": [
+        {
+          "label": "",
+          "text": ""
+        }
+      ]
+    },
+    {
+      "id": "unit",
+      "label": "数え方",
+      "type": "enum",
+      "required": true,
+      "constraints": "unicode_scalar または utf8_bytes。",
+      "empty_handling": "未選択は初期値。",
+      "default": "unicode_scalar"
+    },
+    {
+      "id": "count_linebreak",
+      "label": "改行を数える",
+      "type": "boolean",
+      "required": true,
+      "constraints": "CRLF、単独CR、LFを論理改行として扱う。",
+      "empty_handling": "未選択は初期値。",
+      "default": true
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "Unicodeスカラー値またはUTF-8のバイト数を数え、単位を明示する。合成・分解の正規化は行わず、空白も数える。孤立サロゲートはE_TEXT。書記素数・掲載先固有の数え方は初期対象外。"
+    },
+    {
+      "id": "R02",
+      "description": "CRLFと単独CRをLFに統一した計測用テキストで計算する。改行を数えない場合はLFを除いて計測し、元本文は編集しない。"
+    },
+    {
+      "id": "R03",
+      "description": "残り＝上限−実測。0は上限内、負なら絶対値を超過数にする。上限なしは残り・超過対象外。全欄を入力順、超過一覧も同順に表示する。負・非整数の上限はE_LIMIT。"
+    }
+  ],
+  "output": [
+    {
+      "id": "counts",
+      "description": "欄別の実測・残り・超過一覧",
+      "format": "非負整数の実測と超過、符号付き整数の残り",
+      "constraints": "丸めなし。モードと改行規則を併記し、見た目の文字数や送信先独自仕様と区別する。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "success",
+      "error"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "現在の全欄を計測する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "copy",
+        "description": "明示操作で現在の有効な結果をプレーンテキストでコピーする。権限等で失敗したら完了表示を出さず、結果を保持して手動選択を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      }
+    ],
+    "state_handling": "入力確定や再実行で旧結果を失効させる。失敗時は直せる入力を保持する。未破棄入力・結果があることをパネルに通知し、破棄を伴う削除・初期化は影響を表示して確認する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "各欄の原稿・上限と結果を同じ作業面に置き、超過は色と数値・ラベルで区別する。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_LIMIT",
+      "condition": "上限が負または整数でない。",
+      "message": "上限には0以上の整数を入力してください。",
+      "recovery": "当該欄の上限を修正・削除して再計測。"
+    },
+    {
+      "id": "E_TEXT",
+      "condition": "不正なUnicodeスカラー列。",
+      "message": "数えられない文字列が含まれています。",
+      "recovery": "該当欄のテキストを置き換えて再計測。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "entries": [
+          {
+            "label": "見出し",
+            "text": "日本A",
+            "limit": 3
+          },
+          {
+            "label": "説明",
+            "text": "猫😀",
+            "limit": 1
+          }
+        ]
+      },
+      "operation": "run",
+      "expected": "見出しは3・残り0で超過なし、説明は2・残り−1で超過1。超過一覧は説明だけ。",
+      "rule_refs": [
+        "R01",
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "entries": [
+          {
+            "text": "é\r\n😀\r ",
+            "limit": 12
+          },
+          {
+            "text": "",
+            "limit": 0
+          }
+        ],
+        "unit": "utf8_bytes",
+        "count_linebreak": true
+      },
+      "operation": "run",
+      "expected": "先頭欄は1+2+1+4+1+1=10バイトで残り2、空欄は0で上限内。同じ入力で改行を除外すると8バイト。本文の元の改行と空白は維持。",
+      "rule_refs": [
+        "R01",
+        "R02",
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "entries": [
+          {
+            "text": "🇯🇵",
+            "limit": 1
+          }
+        ],
+        "unit": "unicode_scalar"
+      },
+      "operation": "run",
+      "expected": "国旗はスカラー値2個、超過1。",
+      "rule_refs": [
+        "R01",
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "entries": [
+          {
+            "text": "A",
+            "limit": -1
+          }
+        ]
+      },
+      "operation": "run",
+      "expected": "E_LIMITを欄に関連付け、全欄の新しい計測結果とコピーを無効にする。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_LIMIT"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T05",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "UTF-16コード単位 U+D800 だけの合成文字列を本文に注入"
+      },
+      "operation": "run",
+      "expected": "E_TEXTを表示し、置換文字を数えた結果や内部例外を表示しない。",
+      "rule_refs": [
+        "R01"
+      ],
+      "error_refs": [
+        "E_TEXT"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [],
+  "open_questions": [],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-TEXT-LENGTH"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-TEXT-LENGTH",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-TEXT-LENGTH",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-02-AC01",
+      "note": "初期配置候補。公開済み・実操作対応かつ事前検証条件を満たした場合に限って初回配置する。保存済みパネルには自動追加しない。"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-06"
+    }
+  ]
+}

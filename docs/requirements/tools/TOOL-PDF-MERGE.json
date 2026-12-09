@@ -1,0 +1,484 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-PDF-MERGE",
+  "requirements_status": "approved",
+  "kind": "file",
+  "description": "複数のPDFを確認した順番で1ファイルにまとめ、共有用資料をローカルで作る。",
+  "search_keywords": [
+    "PDF結合",
+    "PDFまとめる",
+    "複数PDF",
+    "ページ順"
+  ],
+  "usage": [
+    "PDFを2件以上選び、一覧で並べ替える。",
+    "件数、順序、しおり等の保持範囲を確認し、結合後に新しいPDFを取得する。"
+  ],
+  "input": [
+    {
+      "id": "files",
+      "label": "結合元PDF",
+      "type": "files",
+      "required": true,
+      "constraints": "ファイル内容でPDFと確認できるものを2件以上。各ファイルに1ページ以上。上限は検証後に表示。型・破損・暗号化・署名は実行前に確認する。",
+      "empty_handling": "0〜1件は実行不可。",
+      "default": [],
+      "unit": "ファイル"
+    },
+    {
+      "id": "order",
+      "label": "ファイル順序",
+      "type": "array",
+      "required": true,
+      "constraints": "選択した各項目の位置を一意に並べた順序。並べ替えはキーボードでも可能。",
+      "empty_handling": "指定なしは選択順。"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "確定時の一覧順に、各PDFの1ページ目から最終ページまでを結合する。2件未満はE_COUNT。元PDFは変更しない。"
+    },
+    {
+      "id": "R02",
+      "description": "内容・ページ寸法・回転を維持する。暗号化・署名付き・破損PDFはE_PDFで拒否する。しおり・リンク・注釈・フォーム・メタデータ等の具体的な保持範囲は事前技術検証で確定し利用者へ明示する。未承認の情報損失がある場合は出力しない。"
+    },
+    {
+      "id": "R03",
+      "description": "上限超過・読み書き失敗・中断のいずれも完成PDFを発行しない。中断は現在の出力を無効化し、入力の選択順を維持して再実行できる。ダウンロードは明示操作。"
+    }
+  ],
+  "output": [
+    {
+      "id": "pdf",
+      "description": "結合PDF",
+      "format": "application/pdf、新規ファイル",
+      "constraints": "順序・ページ数を表示し、保存名は利用者が確認する。署名の継承を保証しない。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "processing",
+      "success",
+      "error",
+      "cancelled"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "確定順序で結合を開始する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "processing"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error",
+          "cancelled"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "download",
+        "description": "明示操作で現在の有効な結果を新規ファイルとしてブラウザの取得機能へ渡す。端末への保存完了は推測せず、開始できなければ理由と再試行を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      },
+      {
+        "id": "finish",
+        "description": "現在の処理だけの完了・失敗を反映する。",
+        "from_states": [
+          "processing"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "cancel",
+        "description": "処理を安全に中断し未確定結果を破棄する。",
+        "from_states": [
+          "processing"
+        ],
+        "result_states": [
+          "cancelled"
+        ]
+      }
+    ],
+    "state_handling": "実行時点の入力だけを使用する。処理中は再実行・入力変更・配置削除・初期化・安全に行えない表示切替を制限し、理由と中断操作を表示。中断後の遅延完了や前回結果を表示しない。処理失敗時には直せる入力を保持する。未破棄内容の有無をパネルへ通知する。"
+  },
+  "widget": {
+    "mode": "expanded",
+    "display_requirements": "通常枠にファイル選択、件数、進行と中断、取得状態を表示。並べ替え・条件確認・実行はパネル内拡大で完結する。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内の状態を維持してパネル内拡大し、復帰時に元の位置・サイズを保持する。編集・表示切替で再処理しない。 安全に切り替えられない処理中は理由を表示し、完了または中断後に再開する。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_COUNT",
+      "condition": "PDFが2件未満。",
+      "message": "PDFを2件以上選んでください。",
+      "recovery": "PDFを追加する。"
+    },
+    {
+      "id": "E_PDF",
+      "condition": "非PDF、破損、ページなし、暗号化・署名付き、または保持範囲未承認のしおり等の構造付きPDF。",
+      "message": "利用できないPDFがあります。ファイル形式、破損、暗号化、署名、しおり等の対応状況を確認してください。",
+      "recovery": "エラー項目の理由を確認し、元ファイルは変更せず、使用可能なファイルを選び直す。"
+    },
+    {
+      "id": "E_LIMIT",
+      "condition": "技術検証後に定める件数・ページ数・入力バイト上限、または処理中の安全な作業上限を超える。",
+      "message": "処理できる範囲を超えました。",
+      "recovery": "件数またはページ数を減らし、承認範囲内の入力で再試行する。"
+    },
+    {
+      "id": "E_WRITE",
+      "condition": "読み取りまたは書き出しに失敗する。",
+      "message": "PDFを読み込みまたは書き出しできませんでした。",
+      "recovery": "対象ファイルを再選択し再試行する。取得に失敗した場合は保存先も確認する。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "files": [
+          {
+            "name": "A.pdf",
+            "pages": [
+              "A1",
+              "A2"
+            ]
+          },
+          {
+            "name": "B.pdf",
+            "pages": [
+              "B1"
+            ]
+          }
+        ],
+        "order": [
+          "B.pdf",
+          "A.pdf"
+        ]
+      },
+      "operation": "run → finish → download",
+      "expected": "新規PDFの3ページはB1、A1、A2の順。各ページの内容・寸法・回転を元と比較し、元2ファイルのSHA-256は処理前後で一致。",
+      "rule_refs": [
+        "R01",
+        "R02",
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "files": [
+          {
+            "name": "A.pdf",
+            "pages": [
+              "A"
+            ]
+          },
+          {
+            "name": "B.pdf",
+            "pages": [
+              "B"
+            ]
+          }
+        ]
+      },
+      "operation": "run → finish",
+      "expected": "最小2件で2ページ、選択順はA→B。",
+      "rule_refs": [
+        "R01"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "files": [
+          {
+            "name": "A.pdf",
+            "pages": [
+              "A"
+            ]
+          }
+        ]
+      },
+      "operation": "run",
+      "expected": "E_COUNTの理由を表示し結合・ダウンロード不可。",
+      "rule_refs": [
+        "R01"
+      ],
+      "error_refs": [
+        "E_COUNT"
+      ],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixtures": [
+          "末尾が途切れたPDF",
+          "合成署名付きPDF",
+          "パスワード保護PDF",
+          "文字だけの偽PDF",
+          "保持未確認のしおりを持つPDF（対応範囲外の合成設定）"
+        ]
+      },
+      "operation": "各試料を有効なPDFと組み合わせて run",
+      "expected": "各例でE_PDFを対応外の理由とともに表示し出力不可。署名破棄やしおり脱落で成功としない。",
+      "rule_refs": [
+        "R02"
+      ],
+      "error_refs": [
+        "E_PDF"
+      ],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T05",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "承認後の入力上限を最小単位1だけ超える合成PDF組"
+      },
+      "operation": "run → finish",
+      "expected": "E_LIMIT。部分PDFを取得できず、入力を減らして再試行できる。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_LIMIT"
+      ],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T06",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "出力生成時の書込失敗を模擬"
+      },
+      "operation": "run → finish",
+      "expected": "E_WRITE。完了表示と取得可能な出力がなく、再試行が可能。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_WRITE"
+      ],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T07",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixture": "A1、A2、B1の合成PDFを使い、完了前で処理を停止できるよう制御"
+      },
+      "operation": "run → 安全に切替不能な状態で拡大復帰を試す → cancel → 遅延完了を模擬 → run → finish",
+      "expected": "処理中は切替と二重実行を拒否し理由表示。中断後に遅延結果なし。再実行では元順序の3ページだけ。",
+      "rule_refs": [
+        "R01",
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [
+    {
+      "id": "V_SOURCE_1",
+      "description": "合成入力で「しおりや電子署名の継承範囲」を試験する。共通確認はPDFの暗号化/署名、破損、書出しの互換性、複数ページのメモリ上限と中断。個別の実装論点は「ページ構造と署名・しおりの維持境界を分離」。",
+      "expected": "しおり付き、署名付き、暗号化、破損を合成して識別し、署名やしおりの情報を無警告で失わせない。ページ構造・回転の保持をそれぞれ確認し、合意した対象ビューアで新規PDFが開け、複数ページのメモリ境界と中断後の出力なしを記録する。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-PDF-MERGE.validation_needed[0]"
+        }
+      ]
+    },
+    {
+      "id": "V_CATALOG",
+      "description": "しおり・電子署名の継承範囲、ページ構造、署名やしおりの維持境界。",
+      "expected": "しおり付き、署名付き、暗号化、破損を合成して識別し、署名やしおりの情報を無警告で失わせない。ページ構造・回転の保持をそれぞれ確認し、合意した対象ビューアで新規PDFが開け、複数ページのメモリ境界と中断後の出力なしを記録する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "TOOL-PDF-MERGE.validation_needed_summary"
+        }
+      ]
+    },
+    {
+      "id": "V_CATEGORY",
+      "description": "暗号化・署名、破損、書出し互換、複数ページのメモリ上限・中断。",
+      "expected": "合成の暗号化・署名・破損資料を区別し、承認範囲外は成功出力ゼロ。複数ページを所定の順番で出力し、対象ビューアで開いて内容を照合する。最小想定端末で件数・ページ数・総バイトの許容域とメモリ停止点を記録し、中断で取得可能な途中出力が残らないことを確認する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "common_validation_by_category.pdf"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q_PDF_LIMIT",
+      "question": "対象端末・ビューアと入力件数、ページ数、合計バイト、作業メモリの上限をどう定めるか。",
+      "reason": "未確認の端末で安全に処理・中断できる量は未確定。",
+      "resolve_stage": "REQ-005・事前技術検証",
+      "blocking": true
+    },
+    {
+      "id": "Q_PDF_FEATURES",
+      "question": "しおり・リンク・注釈・フォーム・メタデータの保持範囲を技術検証で確定する。署名・暗号化・破損PDFの拒否方針は承認済み。",
+      "reason": "ページを連結しても文書構造・署名は継承できると限らず、黙って失うと実務上誤認を招く。",
+      "resolve_stage": "事前技術検証・オーナー判断",
+      "blocking": true
+    },
+    {
+      "id": "Q_GATE",
+      "question": "個別事前検証を通過した範囲で実装へ進めるか。",
+      "reason": "未達は範囲縮小案を承認後に再検証、または見送り。",
+      "resolve_stage": "技術選定後の事前技術検証・オーナー判断",
+      "blocking": true
+    }
+  ],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-PDF-MERGE"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-PDF-MERGE",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-PDF-MERGE",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-02-AC01",
+      "note": "初期配置候補。公開済み・実操作対応かつ事前検証条件を満たした場合に限って初回配置する。保存済みパネルには自動追加しない。"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-02"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-10"
+    }
+  ]
+}

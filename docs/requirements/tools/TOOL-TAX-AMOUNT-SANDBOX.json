@@ -1,0 +1,402 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-TAX-AMOUNT-SANDBOX",
+  "requirements_status": "approved",
+  "kind": "one_shot",
+  "description": "利用者が明示した税率で税込・税抜換算と明細の税額集計を行い、手計算の照合に使う。",
+  "search_keywords": [
+    "税込税抜計算",
+    "税額試算",
+    "明細税率別",
+    "端数丸め"
+  ],
+  "usage": [
+    "単一金額の税抜→税込、税込→税抜、または明細集計を選ぶ。",
+    "税率・丸め方と、明細なら処理単位を選んで式・結果を照合する。"
+  ],
+  "input": [
+    {
+      "id": "mode",
+      "label": "計算方式",
+      "type": "enum",
+      "required": true,
+      "constraints": "net_to_gross、gross_to_net、lines_net。",
+      "empty_handling": "初期値。",
+      "default": "net_to_gross"
+    },
+    {
+      "id": "value",
+      "label": "単一金額",
+      "type": "integer",
+      "required": false,
+      "constraints": "単一モードで必須。負の額も算術上許容。",
+      "empty_handling": "明細では不要。",
+      "unit": "円"
+    },
+    {
+      "id": "rate",
+      "label": "税率",
+      "type": "number",
+      "required": false,
+      "constraints": "有限のASCII十進数。指数・桁区切りなし。単一モードに必須、0以上。自動補完しない。",
+      "empty_handling": "必須の計算モードではE_VALUE。適用外項目は無視。",
+      "unit": "%"
+    },
+    {
+      "id": "items",
+      "label": "税抜明細",
+      "type": "array",
+      "required": false,
+      "constraints": "明細モードでは1行以上。各行は整数円、明示する非負10進税率、空でない区分ラベル。同ラベルで異なる率は分離・修正を案内。",
+      "empty_handling": "明細モードの空はE_VALUE。",
+      "default": []
+    },
+    {
+      "id": "rounding",
+      "label": "丸め方",
+      "type": "enum",
+      "required": true,
+      "constraints": "half_up、floor、ceilのいずれか。",
+      "empty_handling": "初期値。",
+      "default": "half_up"
+    },
+    {
+      "id": "round_per",
+      "label": "丸め単位",
+      "type": "enum",
+      "required": true,
+      "constraints": "lineまたはgroup。明細モードだけ。",
+      "empty_handling": "初期値。",
+      "default": "group"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "税抜→税込は税額＝丸め(本体×率/100)、税込＝本体＋税額。税込→税抜は税額＝丸め(税込×率/(100＋率))、本体＝税込−税額。"
+    },
+    {
+      "id": "R02",
+      "description": "明細は税抜額を入力された区分と税率で集計する。lineは行ごとにR01の税額を丸めて区分合算、groupは区分税抜額を合算してから一度丸める。負額を相殺し同一ラベルの異率はE_GROUP。"
+    },
+    {
+      "id": "R03",
+      "description": "丸めは整数円、floorは負の無限大、ceilは正の無限大、half_upのちょうど半分は絶対値の大きい方向。率・金額不正はE_VALUE。制度・適用税率は判定しない。"
+    }
+  ],
+  "output": [
+    {
+      "id": "quote",
+      "description": "区分別の本体・税額・総額と式",
+      "format": "符号付き整数円と入力%",
+      "constraints": "3値を同時表示し、本体＋税額＝総額。合計と方式を併記し制度適合は保証しない。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "success",
+      "error"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "利用者の指定条件で算術計算する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "copy",
+        "description": "明示操作で現在の有効な結果をプレーンテキストでコピーする。権限等で失敗したら完了表示を出さず、結果を保持して手動選択を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      }
+    ],
+    "state_handling": "入力確定や再実行で旧結果を失効させる。失敗時は直せる入力を保持する。未破棄入力・結果があることをパネルに通知し、破棄を伴う削除・初期化は影響を表示して確認する。"
+  },
+  "widget": {
+    "mode": "expanded",
+    "display_requirements": "枠に方式と要約、拡大で明細・方式別検算を実操作できる。横長明細は面内のみ横移動。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内の状態を維持してパネル内拡大し、復帰時に元の位置・サイズを保持する。編集・表示切替で再処理しない。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_VALUE",
+      "condition": "入力が空・非数・対象範囲外。",
+      "message": "必要な数値と入力範囲を確認してください。",
+      "recovery": "値を修正して再計算する。"
+    },
+    {
+      "id": "E_GROUP",
+      "condition": "同一区分ラベルの明細に異なる税率。",
+      "message": "同じ区分に異なる税率があります。",
+      "recovery": "区分を分けるか率を見直す。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "mode": "gross_to_net",
+        "value": 110,
+        "rate": 10
+      },
+      "operation": "run",
+      "expected": "本体100円、税10円、総額110円。",
+      "rule_refs": [
+        "R01",
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "mode": "lines_net",
+        "items": [
+          [
+            "合成",
+            6,
+            10
+          ],
+          [
+            "合成",
+            6,
+            10
+          ],
+          [
+            "合成",
+            -1,
+            10
+          ]
+        ],
+        "rounding": "half_up"
+      },
+      "operation": "line と group で個別に run",
+      "expected": "lineは税1+1+0=2、総額13円。groupは本体11円×10%=1.1→税1、総額12円。",
+      "rule_refs": [
+        "R02",
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "mode": "net_to_gross",
+        "value": -5,
+        "rate": 10
+      },
+      "operation": "half_up、floor、ceilで個別に run",
+      "expected": "税は順に−1、−1、0円。総額は順に−6、−6、−5円。",
+      "rule_refs": [
+        "R01",
+        "R03"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "mode": "lines_net",
+        "items": [
+          [
+            "合成",
+            1,
+            8
+          ],
+          [
+            "合成",
+            1,
+            10
+          ]
+        ]
+      },
+      "operation": "run",
+      "expected": "E_GROUP。勝手に区分を統合せず結果なし。",
+      "rule_refs": [
+        "R02"
+      ],
+      "error_refs": [
+        "E_GROUP"
+      ],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    },
+    {
+      "id": "T05",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "value": 110,
+        "rate": -1
+      },
+      "operation": "run",
+      "expected": "E_VALUE。税率を既定値で補完しない。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_VALUE"
+      ],
+      "targets": [
+        "individual",
+        "widget",
+        "expanded"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [
+    {
+      "id": "V_SOURCE_1",
+      "description": "合成見積で行丸めと区分別丸め、負明細、境界を独立検算し、率や制度の適用判定・固定保証を含めないことを確認。",
+      "expected": "合成の税込・税抜、行・区分丸め、負の本体、ちょうど半分、率0を手計算と比較する。利用者指定以外の税率や制度適合・固定保証が画面と出力にないことを確認する。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-TAX-AMOUNT-SANDBOX.validation_needed[0]"
+        }
+      ]
+    },
+    {
+      "id": "V_CATALOG",
+      "description": "行丸めと区分別丸め、負明細、境界の独立検算。税率・制度の適用判定や固定保証は対象外。",
+      "expected": "合成の税込・税抜、行・区分丸め、負の本体、ちょうど半分、率0を手計算と比較する。利用者指定以外の税率や制度適合・固定保証が画面と出力にないことを確認する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "TOOL-TAX-AMOUNT-SANDBOX.validation_needed_summary"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q_GATE",
+      "question": "個別事前検証を通過した範囲で実装へ進めるか。",
+      "reason": "未達は範囲縮小案を承認後に再検証、または見送り。",
+      "resolve_stage": "技術選定後の事前技術検証・オーナー判断",
+      "blocking": true
+    }
+  ],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-TAX-AMOUNT-SANDBOX"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-TAX-AMOUNT-SANDBOX",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-TAX-AMOUNT-SANDBOX",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-08"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-10"
+    }
+  ]
+}

@@ -1,0 +1,296 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-CALENDAR-DAY-ARITHMETIC",
+  "requirements_status": "approved",
+  "kind": "one_shot",
+  "description": "暦日の日数差と基準日の前後の日付を、起算条件を明示して求める。",
+  "search_keywords": [
+    "日数計算",
+    "何日後",
+    "何日前",
+    "暦日差"
+  ],
+  "usage": [
+    "差分または基準日シフトを選ぶ。",
+    "日付と起算条件を確認して計算する。"
+  ],
+  "input": [
+    {
+      "id": "start",
+      "label": "起点",
+      "type": "date",
+      "required": true,
+      "constraints": "西暦のYYYY-MM-DD。年0001〜9999の実在日。時刻・UTC変換を含まない。",
+      "empty_handling": "未入力は日付エラー。"
+    },
+    {
+      "id": "end",
+      "label": "終点",
+      "type": "date",
+      "required": false,
+      "constraints": "西暦のYYYY-MM-DD。年0001〜9999の実在日。時刻・UTC変換を含まない。",
+      "empty_handling": "date_diffの場合必須。add_daysの場合は不要。"
+    },
+    {
+      "id": "mode",
+      "label": "計算",
+      "type": "enum",
+      "required": true,
+      "constraints": "date_diff または add_days。",
+      "empty_handling": "初期値。",
+      "default": "date_diff"
+    },
+    {
+      "id": "days",
+      "label": "移動日数",
+      "type": "integer",
+      "required": false,
+      "constraints": "add_daysで必須。負は過去。日付の表現範囲内。",
+      "empty_handling": "date_diffでは不要。",
+      "unit": "日"
+    },
+    {
+      "id": "include_start",
+      "label": "起算日を含める",
+      "type": "boolean",
+      "required": true,
+      "constraints": "両モード共通。含む場合は起点を1日目とする。",
+      "empty_handling": "初期値。",
+      "default": false
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "暦は西暦グレゴリオ暦。差分は終点−起点の符号付き整数を返す。起算日を含む場合は絶対値に1を足し、逆順は負、同日は+1。"
+    },
+    {
+      "id": "R02",
+      "description": "移動は起点を含めない場合に起点へ符号付き日数nを加える。含む場合、n≠0では絶対値を1減らして元の方向に加え、n=0は起点を返す。実在日と結果範囲を確認する。"
+    }
+  ],
+  "output": [
+    {
+      "id": "result",
+      "description": "差分または前後日",
+      "format": "符号付き日数またはYYYY-MM-DD",
+      "constraints": "整数日、丸めなし。曜日／休日を除外しない。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "success",
+      "error"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "暦日を計算する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "copy",
+        "description": "明示操作で現在の有効な結果をプレーンテキストでコピーする。権限等で失敗したら完了表示を出さず、結果を保持して手動選択を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      }
+    ],
+    "state_handling": "入力確定や再実行で旧結果を失効させる。失敗時は直せる入力を保持する。未破棄入力・結果があることをパネルに通知し、破棄を伴う削除・初期化は影響を表示して確認する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "起算と計算方向を結果の近くに表示。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": []
+  },
+  "errors": [
+    {
+      "id": "E_DATE",
+      "condition": "日付が必須条件を満たさない、存在しない、または許可範囲外。",
+      "message": "日付と計算範囲を確認してください。",
+      "recovery": "実在する西暦日付と許可された範囲を入力する。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "start": "2024-02-28",
+        "end": "2024-03-01"
+      },
+      "operation": "run",
+      "expected": "差は2日。起算日を含めると3日。",
+      "rule_refs": [
+        "R01"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "start": "2024-03-01",
+        "mode": "add_days",
+        "days": -2,
+        "include_start": true
+      },
+      "operation": "run",
+      "expected": "2024-02-29。同条件で日数0なら2024-03-01。",
+      "rule_refs": [
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "start": "2023-01-01",
+        "end": "2022-12-31",
+        "include_start": true
+      },
+      "operation": "run",
+      "expected": "−2日。",
+      "rule_refs": [
+        "R01"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "fixtures": [
+          {
+            "start": "2023-02-29",
+            "end": "2023-03-01"
+          },
+          {
+            "start": "9999-12-31",
+            "mode": "add_days",
+            "days": 1
+          }
+        ]
+      },
+      "operation": "各入力で run",
+      "expected": "E_DATE。自動補正や範囲外出力なし。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [
+        "E_DATE"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [],
+  "open_questions": [],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-CALENDAR-DAY-ARITHMETIC"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-CALENDAR-DAY-ARITHMETIC",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-CALENDAR-DAY-ARITHMETIC",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    }
+  ]
+}

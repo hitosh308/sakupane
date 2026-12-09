@@ -1,0 +1,466 @@
+{
+  "schema_version": "0.1.0",
+  "tool_id": "TOOL-BUSINESS-DAY-CALCULATOR",
+  "requirements_status": "approved",
+  "kind": "one_shot",
+  "description": "会社独自の休業日・曜日と、選択した日本の休日暦を除いて日数や期日を求める。",
+  "search_keywords": [
+    "営業日計算",
+    "土日祝除外",
+    "振替休日",
+    "営業日後"
+  ],
+  "usage": [
+    "集計または営業日移動を選び、休業曜日と独自休日を指定する。",
+    "日本の休日暦の採用版と起算条件を確認し、結果と除外日の内訳を見る。"
+  ],
+  "input": [
+    {
+      "id": "start",
+      "label": "起点",
+      "type": "date",
+      "required": true,
+      "constraints": "西暦のYYYY-MM-DD。年0001〜9999の実在日。時刻・UTC変換を含まない。",
+      "empty_handling": "未入力は日付エラー。"
+    },
+    {
+      "id": "end",
+      "label": "終点",
+      "type": "date",
+      "required": false,
+      "constraints": "西暦のYYYY-MM-DD。年0001〜9999の実在日。時刻・UTC変換を含まない。",
+      "empty_handling": "集計のみ必須。"
+    },
+    {
+      "id": "mode",
+      "label": "計算",
+      "type": "enum",
+      "required": true,
+      "constraints": "countまたはshift。",
+      "empty_handling": "初期値。",
+      "default": "count"
+    },
+    {
+      "id": "days",
+      "label": "営業日移動数",
+      "type": "integer",
+      "required": false,
+      "constraints": "shiftで必須、符号で方向指定。",
+      "empty_handling": "countでは不要。",
+      "unit": "営業日"
+    },
+    {
+      "id": "closed_weekdays",
+      "label": "休業曜日",
+      "type": "array",
+      "required": false,
+      "constraints": "月〜日のうち任意、重複は一つと扱う。",
+      "empty_handling": "空配列なら曜日休業なし。",
+      "default": [
+        "土",
+        "日"
+      ]
+    },
+    {
+      "id": "closed_dates",
+      "label": "独自休業日",
+      "type": "array",
+      "required": false,
+      "constraints": "実在日YYYY-MM-DD、同じ日は一件として扱う。",
+      "empty_handling": "空は独自休業日なし。",
+      "default": []
+    },
+    {
+      "id": "holiday_mode",
+      "label": "日本の祝日・休日",
+      "type": "enum",
+      "required": true,
+      "constraints": "noneまたはjp。jp選択時は承認済み収録年の版を利用。",
+      "empty_handling": "初期値。",
+      "default": "none"
+    },
+    {
+      "id": "include_start",
+      "label": "起算日を含める",
+      "type": "boolean",
+      "required": true,
+      "constraints": "起点が営業日の場合に数えるか。",
+      "empty_handling": "初期値。",
+      "default": false
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "description": "休業曜日、独自休業日、jpで選択したデータの祝日・休日の和集合を除外。1日を重複計上せず、除外理由は全て列挙する。noneでは休日の法定データを使わない。"
+    },
+    {
+      "id": "R02",
+      "description": "countは起点を指定により含除、終点を含む。逆順は逆方向に走査して符号を負。同日で起点除外なら0。shiftは起算後の営業日だけを数え、符号方向のn営業日目を返す。n=0は起点を明示して返す。"
+    },
+    {
+      "id": "R03",
+      "description": "全曜日休業の非零shift、入力不正、実用範囲外は停止。jpでは走査範囲がデータ版の収録対象外・破損ならE_DATA。承認済み版の範囲内だけ計算し、未来の祝日を推測しない。"
+    }
+  ],
+  "output": [
+    {
+      "id": "business",
+      "description": "営業日数または期日・除外理由",
+      "format": "整数またはYYYY-MM-DD、除外日一覧、暦版",
+      "constraints": "丸めなし。国・会社の制度判断を代行しない。"
+    }
+  ],
+  "operations": {
+    "states": [
+      "ready",
+      "success",
+      "error"
+    ],
+    "actions": [
+      {
+        "id": "edit",
+        "description": "入力または設定を変更し、旧結果を無効にする。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "run",
+        "description": "営業日を計算する。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "success",
+          "error"
+        ]
+      },
+      {
+        "id": "clear",
+        "description": "現在の入力・結果・エラーを消去し初期値に戻す。",
+        "from_states": [
+          "ready",
+          "success",
+          "error"
+        ],
+        "result_states": [
+          "ready"
+        ]
+      },
+      {
+        "id": "copy",
+        "description": "明示操作で現在の有効な結果をプレーンテキストでコピーする。権限等で失敗したら完了表示を出さず、結果を保持して手動選択を案内する。",
+        "from_states": [
+          "success"
+        ],
+        "result_states": [
+          "success"
+        ]
+      }
+    ],
+    "state_handling": "入力確定や再実行で旧結果を失効させる。失敗時は直せる入力を保持する。未破棄入力・結果があることをパネルに通知し、破棄を伴う削除・初期化は影響を表示して確認する。"
+  },
+  "widget": {
+    "mode": "inline",
+    "display_requirements": "起点・終点と休日の設定を縦に配置し、除外理由と版を結果付近で確認できる。 狭幅ではパネルはPC順の1列とし、主要操作と結果を縦にたどれるように配置する。幅変更だけでPCの配置・サイズを保存し直さない。",
+    "switching": "枠内で実操作する。編集・表示幅変更で入力・出力や位置・サイズを上書きしない。共通UIで拡大を提供する場合も同じ状態を維持して戻す。"
+  },
+  "data_policy": {
+    "settings_fields": [],
+    "content_storage": "none",
+    "content_fields": [],
+    "save_trigger": "業務内容は保存しない。",
+    "lifetime": {
+      "reload": "揮発性入力・結果・エラーは復元しない。",
+      "navigation": "別ページへ遷移すると作業状態を破棄する。パネル内の拡大と復帰は同じ作業状態を使う。",
+      "clear": "現作業の入力・結果・エラーと一時リソースを消去する。",
+      "remove": "該当配置の作業状態と当該配置だけの設定を消去する。未破棄内容があれば影響を表示して確認する。",
+      "reset": "確認後にパネルに紐づく対象を消去する。個別ページの作業、他サイト、明示出力ファイルは対象外。"
+    },
+    "scope_and_sharing": "個別ページとパネルの業務内容は別の作業状態。追加・配置編集に入力や結果をコピーしない。業務内容を広告・解析・障害ログ・URL・外部通信へ渡さない。",
+    "failure_handling": "業務内容の保存はない。クリア等で出力の無効化に失敗したら操作を停止し成功を表示せず再試行・再読込を案内する。明示出力の失敗は完了扱いにしない。",
+    "business_data_external_transfer": false,
+    "auto_transfer_to_panel": false,
+    "external_references": [
+      {
+        "source_ref": {
+          "source": "内閣府 国民の祝日",
+          "ref_id": "JP-HOLIDAYS",
+          "public_url": "https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html",
+          "checked_date": "2026-12-09",
+          "note": "日本の祝日・休日、振替休日の確認元。採用前に配布条件を確認する。"
+        },
+        "update_and_communication": "候補は承認済み版をリリースに同梱する方式。担当、取得条件、確認・更新タイミング、レビューは承認前に定義。ツール実行時の入力連動通信なし。",
+        "failure_handling": "未収録・欠損はjpで停止。明示した独自休業日モードだけ使用可能。"
+      }
+    ]
+  },
+  "errors": [
+    {
+      "id": "E_DATE",
+      "condition": "日付が必須条件を満たさない、存在しない、または許可範囲外。",
+      "message": "日付と計算範囲を確認してください。",
+      "recovery": "実在する西暦日付と許可された範囲を入力する。"
+    },
+    {
+      "id": "E_DATA",
+      "condition": "jp指定で必要な祝日暦が欠落・破損・対象外。",
+      "message": "対象範囲の祝日データを確認できません。",
+      "recovery": "有効な暦版の収録範囲に変更するか、休日を独自設定する。"
+    },
+    {
+      "id": "E_NO_DAY",
+      "condition": "全曜日を休業にした状態で0以外の営業日を移動。",
+      "message": "移動先の営業日を設定できません。",
+      "recovery": "休業曜日を見直す。"
+    }
+  ],
+  "acceptance_tests": [
+    {
+      "id": "T01",
+      "type": "normal",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "start": "2026-05-01",
+        "end": "2026-05-08",
+        "holiday_mode": "jp",
+        "closed_dates": [
+          "2026-05-07"
+        ],
+        "include_start": true
+      },
+      "operation": "run",
+      "expected": "営業日は5/1と5/8の2日。5/2〜6と5/7を除外。5/3は日曜と祝日、5/6は振替相当の休日、5/7は独自休業日。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T02",
+      "type": "boundary",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "start": "2026-05-08",
+        "mode": "shift",
+        "days": -1,
+        "holiday_mode": "jp",
+        "closed_dates": [
+          "2026-05-07"
+        ]
+      },
+      "operation": "run",
+      "expected": "前営業日2026-05-01。days=0では起点2026-05-08。",
+      "rule_refs": [
+        "R01",
+        "R02"
+      ],
+      "error_refs": [],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T03",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "start": "2026-02-30",
+        "end": "2026-03-01"
+      },
+      "operation": "run",
+      "expected": "E_DATE、結果なし。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_DATE"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T04",
+      "type": "error",
+      "preconditions": "試験専用の合成祝日暦の収録範囲は2026-01-01〜2026-12-31と固定し、欠損なしとする。実際の公開用収録年を確定する試験ではない。",
+      "input": {
+        "start": "2030-01-01",
+        "end": "2030-01-03",
+        "holiday_mode": "jp"
+      },
+      "operation": "run",
+      "expected": "E_DATA。休日を無視した数を確定しない。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_DATA"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    },
+    {
+      "id": "T05",
+      "type": "error",
+      "preconditions": "初期状態。合成入力を使用。",
+      "input": {
+        "start": "2026-05-01",
+        "days": 1,
+        "mode": "shift",
+        "closed_weekdays": [
+          "月",
+          "火",
+          "水",
+          "木",
+          "金",
+          "土",
+          "日"
+        ]
+      },
+      "operation": "run",
+      "expected": "E_NO_DAY。計算を完了扱いにせず停止。",
+      "rule_refs": [
+        "R03"
+      ],
+      "error_refs": [
+        "E_NO_DAY"
+      ],
+      "targets": [
+        "individual",
+        "widget"
+      ]
+    }
+  ],
+  "test_type_exclusions": [],
+  "validation_requirements": [
+    {
+      "id": "V_SOURCE_1",
+      "description": "合成入力で「祝日データの版・振替休日・独自休日・起算日」を試験する。共通確認は日付境界・入力前提と、該当時の暦版や対応ブラウザの差。個別の実装論点は「単純な日付走査に例外暦の境界試験を加える」。",
+      "expected": "2026年5月の休日と独自休業日、起算含除・負方向を独立走査例と比較し、収録年境界の停止、版表示、端末差を確認する。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-BUSINESS-DAY-CALCULATOR.validation_needed[0]"
+        }
+      ]
+    },
+    {
+      "id": "V_SOURCE_2",
+      "description": "祝日・振替の適用版、ユーザー休業日、起算日を混ぜた固定正答で確認。データ版と更新責任も確認する。",
+      "expected": "5/6の休日と会社休業日を含む固定正答を再現する。担当者が祝日版の取得、検算、更新、欠損時の公開見直しまで行えるか確認する。",
+      "source_refs": [
+        {
+          "source": "tool-evaluations.json",
+          "ref_id": "TOOL-BUSINESS-DAY-CALCULATOR.validation_needed[1]"
+        }
+      ]
+    },
+    {
+      "id": "V_CATALOG",
+      "description": "祝日・振替休日の版、独自休日、起算日の固定正答、暦データ更新責任。",
+      "expected": "2026年5月の休日と独自休業日、起算含除・負方向を独立走査例と比較し、収録年境界の停止、版表示、端末差を確認する。 5/6の休日と会社休業日を含む固定正答を再現する。担当者が祝日版の取得、検算、更新、欠損時の公開見直しまで行えるか確認する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "TOOL-BUSINESS-DAY-CALCULATOR.validation_needed_summary"
+        }
+      ]
+    },
+    {
+      "id": "V_CATEGORY",
+      "description": "該当する条件付き候補の日付境界・入力前提・暦版・ブラウザ差を確認。",
+      "expected": "固定の月末・年越し・うるう日とツール固有の暦境界を、表示と計算の前提をそろえ対象候補ブラウザ間で照合する。タイムゾーン変更だけで日付単位の計算がずれず、使った暦データ版・収録範囲を追跡できることを確認する。",
+      "source_refs": [
+        {
+          "source": "catalog/mvp-tools.json",
+          "ref_id": "common_validation_by_category.date"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q_HOLIDAYS",
+      "question": "公的な休日暦を版・収録範囲付きで同梱する方針を優先。実際の収録年、更新責任、配布条件、走査上限を確認し確定する。",
+      "reason": "データの欠損・更新遅れは営業日を変える。法令・組織の適用判断は利用者の前提。",
+      "resolve_stage": "REQ-005・事前技術検証・オーナー判断",
+      "blocking": true
+    },
+    {
+      "id": "Q_GATE",
+      "question": "個別事前検証を通過した範囲で実装へ進めるか。",
+      "reason": "未達は範囲縮小案を承認後に再検証、または見送り。",
+      "resolve_stage": "技術選定後の事前技術検証・オーナー判断",
+      "blocking": true
+    }
+  ],
+  "source_refs": [
+    {
+      "source": "catalog/mvp-tools.json",
+      "ref_id": "TOOL-BUSINESS-DAY-CALCULATOR"
+    },
+    {
+      "source": "tool-candidates.json",
+      "ref_id": "TOOL-BUSINESS-DAY-CALCULATOR",
+      "note": "利用目的・入出力の元候補。調査は需要や利用実績の立証を意味しない。"
+    },
+    {
+      "source": "tool-evaluations.json",
+      "ref_id": "TOOL-BUSINESS-DAY-CALCULATOR",
+      "note": "評価と個別事前検証の参照。"
+    },
+    {
+      "source": "docs/requirements/common.md",
+      "ref_id": "COM-01〜COM-06"
+    },
+    {
+      "source": "docs/requirements/my-panel.md",
+      "ref_id": "PNL-01〜PNL-10"
+    },
+    {
+      "source": "docs/requirements/tool-common.md",
+      "ref_id": "TCM-01〜TCM-08"
+    },
+    {
+      "source": "docs/decisions.md",
+      "ref_id": "DEC-018〜DEC-026"
+    },
+    {
+      "source": "内閣府 国民の祝日",
+      "ref_id": "JP-HOLIDAYS",
+      "public_url": "https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html",
+      "checked_date": "2026-12-09",
+      "note": "日本の祝日・休日、振替休日の確認元。採用前に配布条件を確認する。"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-05"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "R004-01"
+    },
+    {
+      "source": "GitHub Issue #20",
+      "ref_id": "J004-10"
+    }
+  ]
+}
