@@ -89,9 +89,11 @@ export function App({ version, page, id }: Props) {
     void read().then(current => {
       const checked = stillAllowed()
       if (!checked.length) return
-      // Every app write advances the shared generation. Keep drafts tied to their original snapshot.
-      if (current.generation !== snapshot.generation) throw new Error(storageConflict)
       if (pendingHealth(current) === 'unknown') throw new Error(unknownPending)
+      // An app write advances the generation, but site-data removal can restart it.
+      if (current.generation !== snapshot.generation || JSON.stringify(current) !== JSON.stringify(snapshot)) {
+        throw new Error(storageConflict)
+      }
       for (const target of checked) checkedEpochs.current.set(target.id, target.epoch)
       setRender(value => value + 1)
     }).catch((error: unknown) => {
