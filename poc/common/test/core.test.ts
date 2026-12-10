@@ -215,6 +215,8 @@ test.each(['before B', 'during B'])('E-04.S delayed completion from A %s leaves 
   if (scenario === 'during B') await job.run('B')
   stale({ data: { output: 'A', inputHash: 'A', outputHash: 'A' } })
   expect(outputs.filter(Boolean)).toEqual([])
+  expect(active.at(-1)).toBe(scenario === 'during B')
+  if (scenario === 'during B') expect(workers[1].terminate).not.toHaveBeenCalled()
   if (scenario === 'before B') await job.run('B')
   const result = { output: 'B', inputHash: 'B', outputHash: 'B' }
   workers[1].onmessage!({ data: result })

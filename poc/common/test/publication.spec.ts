@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
-import { card, expect, fakeClock, fillTitle, ms, path, put, refresh, stop, storage, test } from './browser-fixture'
+import { card, controlledPolling, expect, fakeClock, fillTitle, ms, path, put, refresh, stop, storage, test } from './browser-fixture'
 import { manifest, publication, sha } from './server.mjs'
 
 const variant = (name: string) => resolve('evidence', name)
@@ -31,6 +31,7 @@ test('A-03.1 refuse bad path and manifest before closing; interruption stays clo
   const v1 = variant('v1-stop')
   const v2 = variant('v2-stop')
   const expected = await manifest(v2)
+  await local.publish(publication(2, [note]))
   const stateHash = sha(await local.state())
   const other = await readFile(join(local.siblings, 'untouched'), 'utf8')
   await expect(local.switchTo(join(local.root, 'live'), expected)).rejects.toThrow('candidate path')
@@ -159,18 +160,61 @@ for (const surface of ['I', 'P'] as const) {
       test('C-04 ' + surface + ' / ' + condition + ' / ' + boundary, async ({ page, local }) => {
         const id = boundary === 'edit/save' ? note : (boundary === 'automatic' || boundary === 'before copy') ? 'poc-count' : 'poc-blob'
         await fakeClock(page)
-        if (boundary === 'before completion') {
-          await page.addInitScript(() => {
-            const NativeWorker = Worker
-            window.Worker = class extends NativeWorker {
-              set onmessage(handler) {
-                super.onmessage = event => {
-                  Reflect.set(window, 'pocTestDeliver', () => handler?.call(this, event))
-                }
+        await controlledPolling(page)
+        await page.addInitScript(({ hold }) => {
+          const evidence = { create: 0, revoke: 0, worker: 0, terminated: 0, copy: 0, clipboardWrite: 0,
+            beforePaint: false, afterPaint: false, completions: 0, newResults: 0 }
+          Reflect.set(window, 'pocC04', evidence)
+          const NativeWorker = Worker
+          window.Worker = class extends NativeWorker {
+            constructor(url: string | URL, options?: WorkerOptions) { super(url, options); evidence.worker++ }
+            terminate() { evidence.terminated++; super.terminate() }
+            set onmessage(handler) {
+              super.onmessage = event => {
+                if (hold) Reflect.set(window, 'pocTestDeliver', () => {
+                  evidence.completions++
+                  handler?.call(this, event)
+                })
+                else handler?.call(this, event)
               }
             }
+          }
+          const create = URL.createObjectURL.bind(URL)
+          const revoke = URL.revokeObjectURL.bind(URL)
+          URL.createObjectURL = value => { evidence.create++; return create(value) }
+          URL.revokeObjectURL = value => { evidence.revoke++; revoke(value) }
+          document.addEventListener('copy', () => evidence.copy++)
+          Object.defineProperty(navigator.clipboard, 'writeText', {
+            value: async () => { evidence.clipboardWrite++ },
+          })
+          const attempt = () => Reflect.get(window, 'pocAttempt')?.()
+          const fetchNative = window.fetch.bind(window)
+          window.fetch = (...args) => new Promise((resolve, reject) => {
+            void fetchNative(...args).then(response => {
+              resolve(response)
+              if (!response.ok) queueMicrotask(attempt)
+            }, reject)
+          })
+          const read = Response.prototype.text
+          Response.prototype.text = function () {
+            return new Promise((resolve, reject) => {
+              void read.call(this).then(body => {
+                resolve(body)
+                queueMicrotask(attempt)
+              }, reject)
+            })
+          }
+        }, { hold: boundary === 'before completion' })
+        if (boundary === 'in progress') {
+          await page.route('**/_astro/blob.worker-*.js', async route => {
+            const response = await route.fetch()
+            const script = await response.text()
+            expect(script).toContain('450')
+            await route.fulfill({ response, body: script.replace('450', '8000') })
           })
         }
+        const downloads: string[] = []
+        page.on('download', entry => downloads.push(entry.suggestedFilename()))
         await page.goto(local.url + (surface === 'P' ? '/panel/' : path(id)))
         const target = card(page, id)
         if (boundary === 'edit/save') {
@@ -193,11 +237,59 @@ for (const surface of ['I', 'P'] as const) {
           else await expect(target.getByText('処理中', { exact: true })).toBeVisible()
         }
         const before = await storage(page)
-        await stop(local, [page], condition, [id])
-        await expect(target.getByText(/利用不可/)).toBeVisible()
-        if (boundary === 'before completion') {
-          await page.evaluate(() => Reflect.get(window, 'pocTestDeliver')())
-        }
+        await target.evaluate((element, boundary) => {
+          const evidence = Reflect.get(window, 'pocC04')
+          new MutationObserver(records => {
+            for (const record of records) for (const node of record.addedNodes) {
+              if (node instanceof Element &&
+                  (node.matches('code, ol') || node.querySelector('code, ol'))) evidence.newResults++
+            }
+          }).observe(element, { subtree: true, childList: true })
+          const button = (label: string) => [...element.querySelectorAll('button')].find(b => b.textContent === label)
+          const input = element.querySelector('textarea') ?? element.querySelector('input')
+          const link = element.querySelector('a[href="#poc-blob"]')
+          const operation = boundary === 'edit/save' ? button('明示保存')
+            : boundary === 'automatic' ? input
+              : boundary === 'before copy' ? button('コピー')
+                : boundary === 'before download' ? link : button('処理')
+          if (!operation) throw new Error('missing boundary control')
+          const click = () => {
+            if (boundary === 'automatic') {
+              operation.dispatchEvent(new Event('input', { bubbles: true }))
+            } else if (operation instanceof HTMLElement) {
+              // dispatchEvent also exercises the handler of a disabled or detached stale node.
+              operation.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+            }
+            if (boundary === 'before completion') Reflect.get(window, 'pocTestDeliver')()
+          }
+          Reflect.set(window, 'pocAttempt', () => {
+            evidence.beforePaint = operation.isConnected
+            click()
+            Reflect.set(window, 'pocAttempt', undefined)
+            function afterRender() {
+              if (operation.isConnected) requestAnimationFrame(afterRender)
+              else {
+                evidence.afterPaint = true
+                click()
+              }
+            }
+            requestAnimationFrame(afterRender)
+          })
+        }, boundary)
+        if (condition === '期限切れ') {
+          await page.evaluate(() => {
+            Reflect.set(window, 'pocTestTimeOffset', 60_001)
+            Reflect.get(window, 'pocAttempt')()
+          })
+        } else await stop(local, [page], condition, [id])
+        const reason = { 停止判明: 'stopped', 期限切れ: 'expired', 確認失敗: 'failed' }[condition]
+        await expect(target.getByText('利用不可（' + reason + '）')).toBeVisible()
+        await expect.poll(async () => (await page.evaluate(() => Reflect.get(window, 'pocC04'))).afterPaint).toBe(true)
+        const sideEffects = await page.evaluate(() => Reflect.get(window, 'pocC04'))
+        const workers = id === 'poc-blob' ? 1 : 0
+        expect(sideEffects).toEqual({ create: 0, revoke: 0, worker: workers, terminated: workers,
+          copy: 0, clipboardWrite: 0, beforePaint: true, afterPaint: true, completions: boundary === 'before completion' ? 2 : 0, newResults: 0 })
+        expect(downloads).toEqual([])
         await expect(target.getByLabel('タイトル')).toHaveCount(0)
         await expect(target.getByRole('button', { name: /明示保存|計測|コピー|^処理$/ })).toHaveCount(0)
         await expect(target.getByRole('link', { name: '結果の取得' })).toHaveCount(0)
@@ -213,14 +305,22 @@ test('C-05 / F-02 actual compatible V2 to V1 reversal preserves rev, stopped tab
   await put(page, note, 'PRE-ROLLBACK')
   const saved = await storage(page)
   const oldAssets = (await page.locator('script[src]').evaluateAll(tags => tags.map(tag => tag.getAttribute('src')))).filter(Boolean)
-  await local.publish(publication(7, [note]))
-  await refresh(page)
-  await expect(card(page, note).getByText(/stopped/)).toBeVisible()
   const v2 = variant('v2-stop')
   const v1 = variant('v1-stop')
+  await local.publishAndSwitch(publication(7, [note]), v2, await manifest(v2))
   const stateHash = sha(await local.state())
-  await local.switchTo(v2, await manifest(v2))
+  await refresh(page)
+  await expect(card(page, note).getByText(/stopped/)).toBeVisible()
+  expect((await request.get(local.url + '/')).status()).toBe(200)
+  expect((await (await request.get(local.url + '/catalog/')).text())).not.toContain(path(note))
+  const stoppedPage = await request.get(local.url + path(note))
+  expect(stoppedPage.status()).toBe(200)
+  expect(await stoppedPage.text()).toContain('content="noindex"')
   const v2Body = await (await request.get(local.url + '/')).body()
+  const staleV1 = variant('v1-open')
+  await expect(local.switchTo(staleV1, await manifest(staleV1))).rejects.toThrow(/publication projection/)
+  expect((await request.get(local.url + '/')).status()).toBe(503)
+  expect(sha(await local.state())).toBe(stateHash)
   await local.switchTo(v1, await manifest(v1))
   const v1Body = await (await request.get(local.url + '/')).body()
   expect(sha(v1Body)).not.toBe(sha(v2Body))

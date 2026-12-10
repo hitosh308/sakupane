@@ -9,7 +9,7 @@ export interface Snapshot {
   generation: number
   layout: { version: 1; items: Placement[] } | null
   data: Record<string, { version: 1; value: Saved }>
-  pending: string[]
+  pending: unknown
 }
 
 export const databaseName = 'sakupane-common-poc'
@@ -39,9 +39,21 @@ export function fields(id: string, entry: Saved): Saved {
   throw new Error('保存形式が不明です')
 }
 
+// Pending entries are keys only. A null slot cannot name either surface.
+export const pendingKeys = (state: Snapshot): string[] =>
+  Array.isArray(state.pending) ? state.pending.filter(key => typeof key === 'string') : []
+
+export function pendingHealth(state: Snapshot) {
+  if (!Array.isArray(state.pending) || state.pending.some(key => key !== null && typeof key !== 'string')) return 'unknown'
+  return state.pending.includes(null) ? 'recoverable' : 'ok'
+}
+
+export const unknownPending = '残存範囲を特定できません。障害が解消してから再読込し、対象の消去を再試行してください。全体初期化でも消去しません'
+
 export function savedValue(state: Snapshot, surface: Surface, id: string) {
   const key = keyFor(surface, id)
-  if (state.pending.includes(key)) return undefined
+  if (pendingHealth(state) === 'unknown') throw new Error(unknownPending)
+  if (pendingKeys(state).includes(key)) return undefined
   const record = state.data[key]
   if (record === undefined) return undefined
   if (record?.version !== 1) throw new Error('保存形式が不明です')
@@ -62,39 +74,65 @@ export async function read() {
   return transact('readonly')
 }
 
-export async function write(generation: number, change: (state: Snapshot) => void) {
+interface WritePermit { check: () => boolean; signal: AbortSignal }
+
+export async function write(generation: number, change: (state: Snapshot) => void, permit?: WritePermit) {
   return transact('readwrite', (state) => {
     if (state.generation !== generation) throw new Error('別タブで変更済みです。再読込すると未保存入力は失われます')
     change(state)
     state.generation++
-  })
+  }, permit)
 }
 
-async function transact(mode: IDBTransactionMode, change?: (state: Snapshot) => void) {
+async function transact(mode: IDBTransactionMode, change?: (state: Snapshot) => void, permit?: WritePermit) {
+  const denied = () => new Error('提供を確認できません')
+  const check = () => {
+    if (permit && (permit.signal.aborted || !permit.check())) throw denied()
+  }
+  check()
   const db = await connect()
   try {
+    check()
     return await new Promise<Snapshot>((resolve, reject) => {
       const tx = db.transaction('local', mode)
       const store = tx.objectStore('local')
       const request = store.get('snapshot')
       let state: Snapshot
       let error: unknown
-      tx.oncomplete = () => resolve(state)
-      tx.onabort = () => reject(error ?? tx.error ?? new Error('保存処理が中断されました'))
+      let aborting = false
+      const abort = (cause: unknown) => {
+        if (aborting) return
+        aborting = true
+        error = cause
+        tx.abort()
+      }
+      const revoke = () => abort(denied())
+      permit?.signal.addEventListener('abort', revoke, { once: true })
+      const detach = () => permit?.signal.removeEventListener('abort', revoke)
+      tx.oncomplete = () => { detach(); resolve(state) }
+      tx.onabort = () => { detach(); reject(error ?? tx.error ?? new Error('保存処理が中断されました')) }
       request.onsuccess = () => {
         try {
+          check()
           state = request.result === undefined ? empty() : request.result
           if (!state || !Number.isSafeInteger(state.generation) || state.generation < 0 ||
-              !state.data || typeof state.data !== 'object' || Array.isArray(state.data) ||
-              !Array.isArray(state.pending) || !state.pending.every(key => typeof key === 'string')) throw new Error('保存領域の形式が不明です')
-          if (change) {
-            change(state)
-            store.put(state, 'snapshot')
+              !state.data || typeof state.data !== 'object' || Array.isArray(state.data)) {
+            throw new Error('保存領域の形式が不明です。残存範囲を確定できません')
           }
-        } catch (cause) {
-          error = cause
-          tx.abort()
-        }
+          if (!change) return
+          change(state)
+          check()
+          const put = store.put(state, 'snapshot')
+          if (permit) put.onsuccess = () => {
+            try {
+              // Once commit() starts, IndexedDB makes the transaction irrevocable.
+              // Keep the last permit check and commit in the same event callback.
+              check()
+              tx.commit()
+              detach()
+            } catch (cause) { abort(cause) }
+          }
+        } catch (cause) { abort(cause) }
       }
     })
   } finally {
@@ -104,12 +142,14 @@ async function transact(mode: IDBTransactionMode, change?: (state: Snapshot) => 
 
 export function erase(state: Snapshot, surface: Surface, id: string) {
   const key = keyFor(surface, id)
+  if (pendingHealth(state) === 'unknown' || !Array.isArray(state.pending)) throw new Error(unknownPending)
   delete state.data[key]
   state.pending = state.pending.filter(pending => pending !== key)
 }
 
 export function save(state: Snapshot, surface: Surface, id: string, value: Saved) {
-  if (!persistent(id) || state.pending.includes(keyFor(surface, id))) throw new Error('保存できません')
+  if (pendingHealth(state) === 'unknown') throw new Error(unknownPending)
+  if (!persistent(id) || pendingKeys(state).includes(keyFor(surface, id))) throw new Error('保存できません')
   savedValue(state, surface, id)
   state.data[keyFor(surface, id)] = { version: 1, value: fields(id, value) }
 }

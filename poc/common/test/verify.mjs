@@ -63,11 +63,60 @@ assert.equal(auditResult.status, 0, 'audit must complete and contain no known vu
 // Exercise both consumers of the security override with harmless selector fixtures.
 const fromPrerender = createRequire(import.meta.resolve('vite-prerender-plugin'))
 const { parse } = fromPrerender('node-html-parser')
-assert.equal(parse('<main><p class="note">合成</p></main>').querySelector('main > .note').text, '合成')
+const html = parse('<main><p class="note" data-kind="draft">対象</p><p class="note" data-kind="saved">対象外</p></main>')
+assert.deepEqual(html.querySelectorAll('main > .note[data-kind="draft"]').map(node => node.text), ['対象'])
+assert.deepEqual(html.querySelectorAll('main > .note:not([data-kind="draft"])').map(node => node.text), ['対象外'])
+assert.equal(html.querySelectorAll('main > .note[data-kind="missing"]').length, 0)
+
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2">' +
-  '<style>.mark { fill: black; }</style><path class="mark" d="M0 0h2v2z"/></svg>'
-assert.match(optimize(svg, { plugins: ['inlineStyles'] }).data, /fill/)
+  '<style>.mark { fill: black; }</style><path id="target" class="mark" d="M0 0h2v2z"/>' +
+  '<path id="other" d="M0 0h1v1z"/></svg>'
+const svgIsTransformed = source => {
+  const output = parse(source)
+  return output.querySelector('path#target')?.getAttribute('style') === 'fill:black' &&
+    !!output.querySelector('path#other') && !output.querySelector('path#other').getAttribute('style') &&
+    !output.querySelector('style')
+}
+assert.equal(svgIsTransformed(svg), false, 'unchanged SVG must fail the structural assertions')
+assert.equal(svgIsTransformed(optimize(svg, { plugins: ['inlineStyles'] }).data), true)
+
 const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+const candidate = await mkdtemp(join(tmpdir(), 'tec003-override-candidate-'))
+const upstreamPackages = ['astro', '@astrojs/preact', '@preact/preset-vite', 'vite-prerender-plugin',
+  'node-html-parser', 'css-select', 'svgo', 'css-what']
+const upstream = {}
+for (const name of upstreamPackages) {
+  upstream[name] = JSON.parse(npm(['view', name, 'version', 'dependencies.css-what',
+    'dependencies.css-select', 'dependencies.node-html-parser', 'dependencies.svgo',
+    'dependencies.vite-prerender-plugin', 'dependencies.@preact/preset-vite', 'engines', 'peerDependencies',
+    'repository.url', '--json']))
+}
+try {
+  const { overrides, ...unpinned } = pkg
+  await writeFile(join(candidate, 'package.json'), JSON.stringify(unpinned))
+  npm(['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], candidate)
+  const candidateAudit = execute('npm', ['audit', '--audit-level=low', '--json'], candidate)
+  const candidateReport = JSON.parse(candidateAudit.stdout)
+  assert.ok(candidateReport.metadata?.vulnerabilities, 'override-free audit must return an actual report')
+  const lock = JSON.parse(await readFile(join(candidate, 'package-lock.json'), 'utf8'))
+  const relevant = lock => Object.fromEntries(Object.entries(lock.packages)
+    .filter(([path]) => /node_modules\/(css-select|css-what|node-html-parser|svgo|vite-prerender-plugin)$/.test(path))
+    .map(([path, meta]) => [path, { version: meta.version, declared: meta.dependencies?.['css-what'] }]))
+  const installed = JSON.parse(await readFile('package-lock.json', 'utf8'))
+  const advisories = [...new Set((candidateReport.vulnerabilities?.['css-what']?.via ?? []).filter(item => typeof item === 'object').map(item => item.url))]
+  await writeFile('evidence/dependency-review.json', JSON.stringify({
+    installed: relevant(installed), candidateWithoutOverride: relevant(lock), dependencies: upstream,
+    candidateAdvisories: advisories, candidateAudit: candidateReport.metadata.vulnerabilities,
+    overrideCompatibility: {
+      htmlTarget: ['対象'], htmlExcluded: ['対象外'], unmatched: 0,
+      svgTargetStyle: 'fill:black', svgOtherStyle: null, sourceStyleElementRemoved: true, unchangedRejected: true,
+    },
+  }, null, 2))
+  assert.ok(candidateAudit.status !== 0 && advisories.length, 'safe override-free resolution now available; reassess the override')
+} finally {
+  await rm(candidate, { force: true, recursive: true })
+}
+await cp('test/review-before.json', 'evidence/review-before.json')
 const dependencies = {}
 for (const [name, version] of Object.entries({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.overrides })) {
   dependencies[name] = JSON.parse(npm(['view', name + '@' + version,
@@ -98,12 +147,12 @@ const current = await manifest(resolve('dist'))
 assert.deepEqual(current, a)
 await inspect('dist', current)
 const artifacts = { v2: { hash: sha(JSON.stringify(current)), files: current, stateRevision: 1 } }
-for (const version of ['v1', 'v2']) {
-  const outDir = resolve('evidence', version + '-stop')
-  npm(['run', 'build', '--', '--outDir', outDir], process.cwd(), { POC_VERSION: version, POC_STOP: 'poc-note' })
+for (const [name, version, stop] of [['v1-open', 'v1', ''], ['v1-stop', 'v1', 'poc-note'], ['v2-stop', 'v2', 'poc-note']]) {
+  const outDir = resolve('evidence', name)
+  npm(['run', 'build', '--', '--outDir', outDir], process.cwd(), { POC_VERSION: version, POC_STOP: stop })
   const files = await manifest(outDir)
   await inspect(outDir, files)
-  artifacts[version + '-stop'] = { hash: sha(JSON.stringify(files)), files, stateRevision: 7 }
+  artifacts[name] = { hash: sha(JSON.stringify(files)), files, stateRevision: stop ? 7 : 1 }
 }
 await writeFile('evidence/build.json', JSON.stringify({
   ids: ['A-01', 'A-02'], utc: new Date().toISOString(), baseline, checkout,

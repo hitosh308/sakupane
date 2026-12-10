@@ -79,12 +79,25 @@ export function Counter({ allowed }: { allowed: Allowed }) {
       if (e.currentTarget.checked) calculate()
     }} />自動計算</label>
     <div class="actions"><button onClick={() => calculate()}>計測</button>
-    <button disabled={!result} onClick={async () => {
+    <button disabled={!result} onClick={() => {
       if (!result || !allowed()) return
+      let committed = false
+      const copy = (event: ClipboardEvent) => {
+        event.preventDefault()
+        if (!allowed() || !event.clipboardData) return
+        event.clipboardData.setData('text/plain', JSON.stringify(result))
+        committed = true
+      }
+      // Supply the payload during the native copy event. No deferred write survives revocation.
+      document.addEventListener('copy', copy, { once: true })
       try {
-        await navigator.clipboard.writeText(JSON.stringify(result))
-        if (allowed()) setStatus('コピーしました')
-      } catch { if (allowed()) setStatus('コピーできません') }
+        if (document.execCommand('copy') && committed) setStatus('コピーしました')
+        else if (allowed()) setStatus('コピーできません')
+      } catch {
+        if (allowed()) setStatus('コピーできません')
+      } finally {
+        document.removeEventListener('copy', copy)
+      }
     }}>コピー</button></div>
     {result && <div aria-live="polite">
       <ol>{result.rows.map(row => <li key={row.label}>{row.label} {row.length} / 残り {row.remaining ?? '—'} / 超過 {row.excess}</li>)}</ol>
@@ -94,13 +107,18 @@ export function Counter({ allowed }: { allowed: Allowed }) {
   </div>
 }
 
-export function Editor({ id, initial, allowed, save }: {
-  id: string; initial?: Saved; allowed: Allowed; save: (entry: Saved) => void;
+export function Editor({ id, initial, remembered, remember, allowed, save }: {
+  id: string; initial?: Saved; remembered?: Saved; remember: (entry: Saved) => void
+  allowed: Allowed; save: (entry: Saved) => void
+
 }) {
   const todo = id === 'poc-todo'
-  const [draft, setDraft] = useState<Saved>(initial ?? (todo ? { title: '', done: false, due: '' } : { title: '', body: '' }))
+  const [draft, setDraft] = useState<Saved>(remembered ?? initial ?? (todo ? { title: '', done: false, due: '' } : { title: '', body: '' }))
   const edit = (changes: Partial<Saved>) => {
-    if (allowed()) setDraft({ ...draft, ...changes })
+    if (!allowed()) return
+    const next = { ...draft, ...changes }
+    remember(next)
+    setDraft(next)
   }
   return <div>
     <label>タイトル<input value={draft.title} onInput={e => edit({ title: e.currentTarget.value })} /></label>
@@ -119,12 +137,13 @@ export function BlobTool({ allowed, busy }: { allowed: Allowed; busy: (running: 
   const [result, setResult] = useState<JobOutput | null>(null)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
-  const [url, setUrl] = useState('')
   const outputUrl = useRef('')
+  const releaseTimer = useRef<ReturnType<typeof setTimeout>>()
   const job = useRef<BlobJob>()
   const callbacks = useRef({ allowed, busy })
   callbacks.current = { allowed, busy }
   function release() {
+    clearTimeout(releaseTimer.current)
     if (outputUrl.current) URL.revokeObjectURL(outputUrl.current)
     outputUrl.current = ''
   }
@@ -137,8 +156,6 @@ export function BlobTool({ allowed, busy }: { allowed: Allowed; busy: (running: 
       callbacks.current.busy(active)
       setResult(next)
       setError(failure ?? '')
-      if (next) outputUrl.current = URL.createObjectURL(new Blob([next.output], { type: 'text/plain' }))
-      setUrl(outputUrl.current)
     },
   )
   useEffect(() => () => { job.current?.clear(); release() }, [])
@@ -152,13 +169,27 @@ export function BlobTool({ allowed, busy }: { allowed: Allowed; busy: (running: 
       <button disabled={running} onClick={() => void job.current?.run(fixture)}>処理</button>
       <button disabled={running} onClick={() => void job.current?.run(fixture, true)}>合成失敗を実行</button>
       <button disabled={!running} onClick={() => job.current?.clear()}>中断</button>
-      <button onClick={() => job.current?.clear()}>クリア</button>
+      <button onClick={() => {
+        if (!allowed()) return
+        job.current?.clear()
+        setFixture('A')
+      }}>クリア</button>
     </div>
     <p role="status">{running ? '処理中' : error}</p>
     {result && <div>
       <p>入力 SHA-256 <code>{result.inputHash}</code></p>
       <p>出力 SHA-256 <code>{result.outputHash}</code></p>
-      <a href={url} download="poc-result.txt" onClick={e => { if (!allowed()) e.preventDefault() }}>結果の取得</a>
+      <a href="#poc-blob" onClick={e => {
+        e.preventDefault()
+        if (!allowed()) return
+        release()
+        const download = document.createElement('a')
+        outputUrl.current = URL.createObjectURL(new Blob([result.output], { type: 'text/plain' }))
+        download.href = outputUrl.current
+        download.download = 'poc-result.txt'
+        if (allowed()) download.click()
+        releaseTimer.current = setTimeout(release, 0)
+      }}>結果の取得</a>
     </div>}
   </div>
 }

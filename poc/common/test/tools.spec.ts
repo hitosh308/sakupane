@@ -243,7 +243,7 @@ test('E-04.B real Worker, output replacement, termination, busy controls, origin
   await blob.getByRole('button', { name: 'クリア' }).click()
   await expect(output).toHaveCount(0)
   const resources = await page.evaluate(() => Reflect.get(window, 'pocWorkerEvidence'))
-  expect(resources).toEqual({ created: 5, terminated: 5, urls: 3, revoked: 3 })
+  expect(resources).toEqual({ created: 5, terminated: 5, urls: 1, revoked: 1 })
   info.annotations.push({ type: 'worker and Blob URLs', description: JSON.stringify(resources) })
   expect((await storage(page)).data).toEqual({})
   await page.goto(local.url + path('poc-blob'))

@@ -29,6 +29,21 @@ export async function fakeClock(page: Page) {
   })
 }
 
+// Invoke the actual periodic callback (including its real same-origin fetch) deterministically.
+export async function controlledPolling(page: Page) {
+  await page.addInitScript(() => {
+    const schedule = window.setInterval.bind(window)
+    window.setInterval = (handler, delay, ...args) => {
+      if (delay === 15_000) {
+        Reflect.set(window, 'pocTestPoll', handler)
+        return 0
+      }
+      return schedule(handler, delay, ...args)
+    }
+  })
+}
+export const poll = (page: Page) => page.evaluate(() => Reflect.get(window, 'pocTestPoll')())
+
 export async function storage(page: Page, patch?: Partial<Snapshot>) {
   return page.evaluate(async (change) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -101,12 +116,12 @@ export async function seed(p: Page, i: Page, url: string, id = 'poc-note') {
 }
 
 export async function stop(local: Awaited<ReturnType<typeof sandbox>>, tabs: Page[],
-  condition: '停止判明' | '期限切れ' | '確認失敗', ids: string[]) {
+  condition: '停止判明' | '期限切れ' | '確認失敗', ids: string[], revision = 2) {
   if (condition === '期限切れ') {
     for (const page of tabs) await ms(page, 60_001)
     return
   }
-  if (condition === '停止判明') await local.publish(publication(2, ids))
+  if (condition === '停止判明') await local.publish(publication(revision, ids))
   else local.setResponder((_req, _res, send) => send(503, 'synthetic failure'))
-  await Promise.all(tabs.map(refresh))
+  await Promise.all(tabs.map(poll))
 }

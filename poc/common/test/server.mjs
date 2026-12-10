@@ -1,9 +1,14 @@
 import { createHash } from 'node:crypto'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile, cp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+const { parse } = createRequire(import.meta.resolve('vite-prerender-plugin'))('node-html-parser')
+const site = 'https://poc.example.invalid'
 
 export const sha = content => createHash('sha256').update(content).digest('hex')
 const mime = {
@@ -35,6 +40,62 @@ export function publication(revision = 1, deny = [], apps = ['v1', 'v2']) {
   return { format: 1, revision, apps, allow: Object.fromEntries(ids.map(id => [id, !deny.includes(id)])) }
 }
 
+async function verifyProjection(candidate, files, state) {
+  const html = async path => parse(await readFile(join(candidate, path), 'utf8'), {
+    blockTextElements: { script: true, style: true, pre: true },
+  })
+  const root = await html('index.html')
+  const version = root.querySelector('body')?.getAttribute('data-version')
+  if (!['v1', 'v2'].includes(version) || state?.format !== 1 ||
+      !Number.isSafeInteger(state.revision) || state.revision < 1 ||
+      !Array.isArray(state.apps) || !state.apps.includes(version) ||
+      !state.allow || Array.isArray(state.allow) ||
+      Object.values(state.allow).some(flag => typeof flag !== 'boolean')) {
+    throw new Error('incompatible app')
+  }
+  const ids = Object.keys(publication().allow)
+  const toolPaths = ids.filter(id => state.allow[id] === true).map(id => '/tools/' + id + '/')
+  const registered = new Set(toolPaths)
+  const rejected = reason => { throw new Error('publication projection: ' + reason) }
+  const equalSet = (actual, expected) =>
+    actual.length === expected.length && new Set(actual).size === expected.length &&
+    actual.every(value => expected.includes(value))
+  const hasNoIndex = document => (document.querySelector('meta[name="robots"]')
+    ?.getAttribute('content') ?? '').toLowerCase().split(/[\s,]+/).includes('noindex')
+  const clearable = ['poc-note', 'poc-todo']
+  const toolFiles = [...toolPaths, ...clearable.map(id => '/tools/' + id + '/').filter(path => !registered.has(path))]
+    .map(path => path.slice(1) + 'index.html')
+  if (!equalSet(Object.keys(files).filter(path => path.startsWith('tools/')), toolFiles)) rejected('tool routes')
+  const catalog = await html('catalog/index.html')
+  const links = catalog.querySelectorAll('noscript a').map(a => a.getAttribute('href'))
+  if (!equalSet(links, toolPaths)) rejected('catalog')
+  const sitemap = await html('sitemap.xml')
+  if (!equalSet(sitemap.querySelectorAll('url > loc').map(loc => loc.text),
+    ['/', '/catalog/', ...toolPaths].map(path => site + path))) rejected('sitemap')
+  for (const file of toolFiles) {
+    const document = await html(file)
+    const path = '/' + file.slice(0, -'index.html'.length)
+    const canonical = document.querySelector('link[rel="canonical"]')
+    if (registered.has(path)) {
+      if (canonical?.getAttribute('href') !== site + path || hasNoIndex(document) ||
+          !document.querySelector('[data-poc-app]')) rejected('public HTML')
+    } else {
+      const erase = path.replace('/tools/', '/erase/')
+      const link = document.querySelectorAll('a').some(a => a.getAttribute('href') === erase)
+      if (canonical || !hasNoIndex(document) || document.querySelector('[data-poc-app]') || !link) {
+        rejected('stopped HTML')
+      }
+    }
+  }
+  for (const id of clearable) {
+    const document = await html('erase/' + id + '/index.html')
+    if (!hasNoIndex(document) || document.querySelector('link[rel="canonical"]') ||
+        document.querySelector('[data-poc-app]')?.getAttribute('data-page') !== 'erase') {
+      rejected('erase HTML')
+    }
+  }
+}
+
 export async function sandbox(dist) {
   const root = await mkdtemp(join(tmpdir(), 'sakupane-l-'))
   const live = join(root, 'live')
@@ -48,7 +109,7 @@ export async function sandbox(dist) {
   await writeFile(guard, 'open')
   await writeFile(state, JSON.stringify(publication()))
   await cp(dist, live, { recursive: true })
-  let allowedPaths = await manifest(live)
+  let active = { directory: live, files: await manifest(live) }
   let respondState
 
   async function publish(value, { interrupt = false } = {}) {
@@ -57,28 +118,49 @@ export async function sandbox(dist) {
     if (!interrupt) await rename(temp, state)
   }
 
-  async function switchTo(candidate, expected, { interrupt = false } = {}) {
-    // L fixture only. Check both the staged files and the independent guard/state boundary.
+  async function validatedSource(candidate, expected) {
     const source = resolve(candidate)
     if (source === root || source.startsWith(root + '/') || dirname(source) === source ||
         !(await lstat(source)).isDirectory()) throw new Error('candidate path')
     const actual = await manifest(source)
     if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('candidate hashes')
+    return source
+  }
+
+  async function stage(source, expected) {
+    const directory = await mkdtemp(join(root, 'staged-'))
+    await cp(source, directory, { recursive: true })
+    const files = await manifest(directory)
+    if (JSON.stringify(files) !== JSON.stringify(expected)) throw new Error('staged hashes')
+    return { directory, files }
+  }
+
+  async function switchTo(candidate, expected, { interrupt = false } = {}) {
+    const source = await validatedSource(candidate, expected)
     await writeFile(guard, 'closed')
-    const html = await readFile(join(source, 'index.html'), 'utf8')
-    const version = html.match(/data-version="(v[12])"/)?.[1]
-    const current = JSON.parse(await readFile(state, 'utf8'))
-    if (!version || current.format !== 1 || !Array.isArray(current.apps) || !current.apps.includes(version)) {
-      throw new Error('incompatible app')
-    }
-    const staged = await mkdtemp(join(root, 'staged-'))
-    await cp(source, staged, { recursive: true })
-    if (JSON.stringify(await manifest(staged)) !== JSON.stringify(expected)) throw new Error('staged hashes')
-    await rm(live, { recursive: true, force: true })
+    const next = await stage(source, expected)
+    const current = await readFile(state)
+    await verifyProjection(next.directory, next.files, JSON.parse(current.toString()))
     if (interrupt) return
-    await rename(staged, live)
-    allowedPaths = actual
-    await writeFile(guard, 'open')
+    if (!current.equals(readFileSync(state))) throw new Error('publication changed during switch')
+    active = next
+    writeFileSync(guard, 'open')
+  }
+
+  async function publishAndSwitch(value, candidate, expected) {
+    const source = await validatedSource(candidate, expected)
+    const next = await stage(source, expected)
+    const current = await readFile(state)
+    if (value.revision <= JSON.parse(current.toString()).revision) throw new Error('publication revision')
+    await verifyProjection(next.directory, next.files, value)
+    const temp = join(fixtures, 'publication.update.json')
+    await writeFile(temp, JSON.stringify(value))
+    if (!current.equals(readFileSync(state)) || readFileSync(guard, 'utf8') !== 'open') {
+      throw new Error('publication changed during update')
+    }
+    // No new request is dispatched between these two operations in this L server.
+    renameSync(temp, state)
+    active = next
   }
 
   const server = createServer(async (req, res) => {
@@ -99,8 +181,9 @@ export async function sandbox(dist) {
         return send(200, body, { 'Content-Type': mime['.json'] })
       }
       const relative = pathname.slice(1) + (pathname.endsWith('/') ? 'index.html' : '')
-      if (!Object.hasOwn(allowedPaths, relative)) return send(404, 'not found')
-      return send(200, await readFile(join(live, relative)), { 'Content-Type': mime[extname(relative)] })
+      const { directory, files } = active
+      if (!Object.hasOwn(files, relative)) return send(404, 'not found')
+      return send(200, await readFile(join(directory, relative)), { 'Content-Type': mime[extname(relative)] })
     } catch {
       if (!res.headersSent) res.writeHead(503, headers)
       res.end('closed')
@@ -114,7 +197,7 @@ export async function sandbox(dist) {
   return {
     url, root, fixtures, siblings, guard,
     state: () => readFile(state),
-    publish, switchTo, setResponder: value => { respondState = value },
+    publish, publishAndSwitch, switchTo, setResponder: value => { respondState = value },
     close: async () => {
       server.closeAllConnections()
       await new Promise(resolve => server.close(resolve))

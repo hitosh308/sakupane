@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { PublicationGate } from '../lib/state'
-import { empty, erase, placements, read, save, savedValue, validLayout, write,
-  type Placement, type Snapshot, type Surface } from '../lib/storage'
+import { empty, erase, pendingHealth, pendingKeys, placements, read, save, savedValue, unknownPending, validLayout, write,
+  type Placement, type Saved, type Snapshot, type Surface } from '../lib/storage'
 import { erasePath, panelTool, persistent, toolById, toolPath, tools, type Tool } from '../lib/tools'
 import { BlobTool, Counter, Editor } from './Tools'
 
@@ -12,6 +12,8 @@ export function App({ version, page, id }: Props) {
   const [render, setRender] = useState(0)
   const gate = useRef<PublicationGate>()
   const epochs = useRef(new Map<string, number>())
+  const pendingWrite = useRef<{ tool: string; controller: AbortController }>()
+  const drafts = useRef(new Map<string, Saved>())
   const permissions = useRef(new Map<string, boolean>())
   gate.current ??= new PublicationGate(version, () => {
     for (const tool of tools) {
@@ -21,6 +23,8 @@ export function App({ version, page, id }: Props) {
       }
       permissions.current.set(tool.id, enabled)
     }
+    const pending = pendingWrite.current
+    if (pending && !permissions.current.get(pending.tool)) pending.controller.abort()
     setRender(value => value + 1)
   })
   const status = (tool: string) => gate.current!.status(tool)
@@ -42,9 +46,21 @@ export function App({ version, page, id }: Props) {
   const busy = useRef(false)
   const previousFocus = useRef<HTMLElement>()
   const confirmation = useRef<HTMLButtonElement>(null)
+  const editControl = useRef<HTMLButtonElement>(null)
+  const retryControl = useRef<HTMLButtonElement>(null)
+  const [returnFocus, setReturnFocus] = useState<{ id?: string; retry?: boolean; opener?: boolean }>()
   const surface: Surface = page === 'panel' ? 'P' : 'I'
 
-  useEffect(() => gate.current!.watch(), [])
+  useEffect(() => {
+    const discardDrafts = () => drafts.current.clear()
+    window.addEventListener('pagehide', discardDrafts)
+    const unwatch = gate.current!.watch()
+    return () => {
+      window.removeEventListener('pagehide', discardDrafts)
+      discardDrafts()
+      unwatch()
+    }
+  }, [])
   useEffect(() => {
     let active = true
     read().then(state => { if (active) setSnapshot(state) }, () => {
@@ -53,6 +69,14 @@ export function App({ version, page, id }: Props) {
     return () => { active = false }
   }, [])
   useEffect(() => { if (confirm) confirmation.current?.focus() }, [confirm])
+  useEffect(() => {
+    if (!returnFocus) return
+    const target = returnFocus.retry ? retryControl.current
+      : returnFocus.id ? document.getElementById(returnFocus.id)
+      : returnFocus.opener && previousFocus.current?.isConnected ? previousFocus.current : editControl.current
+    const focusTarget = target ?? editControl.current
+    focusTarget?.focus()
+  }, [returnFocus])
 
   const initial = () => placements(tools.filter(tool => tool.initial && panelTool(tool) && allowed(tool.id)).map(tool => tool.id))
   const valid = validLayout(snapshot.layout)
@@ -61,12 +85,16 @@ export function App({ version, page, id }: Props) {
   const canVerify = status('') === 'stopped'
   const busyWithBlob = (active: boolean) => { busy.current = active; setRunning(active) }
 
-  async function change(update: (state: Snapshot) => void, success: string, removal?: Removal) {
-    if (writing.current || !loaded) return
+  async function change(update: (state: Snapshot) => void, success: string,
+    removal?: Removal, permission?: { tool: string; check: () => boolean }) {
+    if (writing.current || !loaded || (permission && !permission.check())) return
     writing.current = true
     setNotice('')
+    const controller = permission && new AbortController()
+    if (permission && controller) pendingWrite.current = { tool: permission.tool, controller }
     try {
-      const next = await write(snapshot.generation, update)
+      const next = await write(snapshot.generation, update,
+        permission && controller ? { check: permission.check, signal: controller.signal } : undefined)
       setSnapshot(next)
       if (removal) setFailed(undefined)
       setNotice(success)
@@ -77,6 +105,7 @@ export function App({ version, page, id }: Props) {
         (removal ? '。対象の保存内容が残っている可能性があります（残存不明）。' : '。未保存です。'))
       return false
     } finally {
+      pendingWrite.current = undefined
       writing.current = false
     }
   }
@@ -91,7 +120,7 @@ export function App({ version, page, id }: Props) {
     void change(state => {
       if (guard && !allowed(guard)) throw new Error('提供を確認できません')
       state.layout = { version: 1, items: next }
-    }, '配置を保存しました')
+    }, '配置を保存しました', undefined, guard ? { tool: guard, check: () => allowed(guard) } : undefined)
   }
 
   function add(tool: Tool) {
@@ -126,12 +155,18 @@ export function App({ version, page, id }: Props) {
 
   function closeConfirm() {
     setConfirm(undefined)
-    previousFocus.current?.focus()
+    if (previousFocus.current?.isConnected) previousFocus.current.focus()
+    else editControl.current?.focus()
   }
 
   async function remove(removal: Removal) {
-    closeConfirm()
-    if (busy.current && (removal.action === 'reset' || removal.id === 'poc-blob')) return
+    if (writing.current || (busy.current && (removal.action === 'reset' || removal.id === 'poc-blob'))) {
+      closeConfirm()
+      return
+    }
+    setConfirm(undefined)
+    const index = items.findIndex(item => item.id === removal.id)
+    const nextFocus = index < 0 ? undefined : (items[index + 1] ?? items[index - 1])?.id
     const success = await change(state => {
       if (removal.action === 'reset') {
         for (const id of tools.map(tool => tool.id)) erase(state, 'P', id)
@@ -149,28 +184,34 @@ export function App({ version, page, id }: Props) {
     if (success) {
       if (removal.id) {
         const target = removal.id
+        drafts.current.delete(target)
         setClears(values => ({ ...values, [target]: (values[target] ?? 0) + 1 }))
         if (removal.action === 'remove' && expanded === target) setExpanded(undefined)
       } else {
+        drafts.current.clear()
         setClears(values => Object.fromEntries(tools.map(tool => [tool.id, (values[tool.id] ?? 0) + 1])))
         setExpanded(undefined)
       }
+      setReturnFocus(removal.action === 'remove' ? { id: nextFocus } : { opener: true })
+    } else {
+      setReturnFocus({ retry: true })
     }
   }
 
   function card(tool: Tool, item?: Placement, index = 0) {
     const enabled = page !== 'erase' && allowed(tool.id)
-    const key = tool.id + ':' + (epochs.current.get(tool.id) ?? 0) + ':' + (clears[tool.id] ?? 0)
+    const epoch = epochs.current.get(tool.id) ?? 0
+    const key = tool.id + ':' + epoch + ':' + (clears[tool.id] ?? 0)
+    const permit = () => allowed(tool.id) && (epochs.current.get(tool.id) ?? 0) === epoch
     let content
-    if (enabled && tool.kind === 'count') content = <Counter key={key} allowed={() => allowed(tool.id)} />
-    if (enabled && tool.kind === 'blob') content = <BlobTool key={key} allowed={() => allowed(tool.id)} busy={busyWithBlob} />
+    if (enabled && tool.kind === 'count') content = <Counter key={key} allowed={permit} />
+    if (enabled && tool.kind === 'blob') content = <BlobTool key={key} allowed={permit} busy={busyWithBlob} />
     if (enabled && persistent(tool.id) && loaded) {
       try {
         content = <Editor key={key} id={tool.id} initial={savedValue(snapshot, surface, tool.id)}
-          allowed={() => allowed(tool.id)} save={entry => void change(state => {
-            if (!allowed(tool.id)) throw new Error('提供を確認できません')
-            save(state, surface, tool.id, entry)
-          }, '保存しました')} />
+          remembered={drafts.current.get(tool.id)} remember={entry => drafts.current.set(tool.id, entry)}
+          allowed={permit} save={entry => void change(state => save(state, surface, tool.id, entry),
+            '保存しました', undefined, { tool: tool.id, check: permit })} />
       } catch { content = <p role="alert">保存形式が破損または未対応です。明示消去を選択できます。</p> }
     }
     const large = expanded === tool.id
@@ -225,14 +266,14 @@ export function App({ version, page, id }: Props) {
     {page === 'panel' && <>
       <p>配置はこのブラウザ内に保存されます。同期されず、ブラウザデータの消去で失われます。</p>
       <div class="actions">
-        <button aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? '編集を終了' : '配置を編集'}</button>
+        <button ref={editControl} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? '編集を終了' : '配置を編集'}</button>
         <button disabled={running || !loaded} onClick={() => ask({ action: 'reset' })}>パネルを初期化</button>
       </div>
       {running && <p role="status">処理中は配置変更・拡大切替・初期化を制限します。</p>}
       {!valid && <p role="alert">配置の保存形式が不明です。明示初期化できます。</p>}
       {!items.length && <p>配置はありません。下の一覧から追加できます。</p>}
       <div class="grid">{items.map((item, i) => card(toolById.get(item.id)!, item, i))}</div>
-      {snapshot.pending.filter(key => key.startsWith('P/')).map(key => {
+      {pendingKeys(snapshot).filter(key => key.startsWith('P/') && toolById.has(key.slice(2))).map(key => {
         const target = key.slice(2)
         return <p key={key} role="alert">{toolById.get(target)?.name}の保存内容が残っている可能性があります。
           <button onClick={() => ask({ action: 'remove', id: target })}>残存消去を再試行</button></p>
@@ -252,8 +293,10 @@ export function App({ version, page, id }: Props) {
     {selected && card(selected)}
     {page === 'tool' && selected && persistent(selected.id) && <a href={erasePath(selected.id)}>消去専用ページ</a>}
     {storageError && <p role="alert">{storageError}</p>}
+    {pendingHealth(snapshot) === 'unknown' && <p role="alert">{unknownPending}</p>}
+    {pendingHealth(snapshot) === 'recoverable' && <p role="status">残存情報に空の項目があります。対象を指定した消去は可能です。</p>}
     <p role="status">{notice}{notice === '配置済みです' && page !== 'panel' && <a href="/panel/">マイパネルへ</a>}</p>
-    {failed && <button onClick={() => ask(failed)}>消去を再試行</button>}
+    {failed && <button ref={retryControl} onClick={() => ask(failed)}>消去を再試行</button>}
     {confirm && <section class="confirmation" role="alertdialog" aria-label="消去の確認">
       <p>{confirm.action === 'reset' ? 'パネルの配置と保存内容' : '対象の保存内容と未保存入力'}を消去します。</p>
       <button ref={confirmation} onClick={closeConfirm}>取消</button>

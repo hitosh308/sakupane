@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { breakWrite, card, confirm, expect, fakeClock, fillTitle, panel, path, put, refresh, seed,
+import { breakWrite, card, confirm, controlledPolling, expect, fakeClock, fillTitle, ms, panel, path, poll, put, refresh, seed,
   stop, storage, test } from './browser-fixture'
 import { publication } from './server.mjs'
 
@@ -171,19 +171,47 @@ test('D-03.03 real abort at reset rolls back the entire snapshot and permits ret
   expect(Object.keys((await storage(page)).data)).toEqual(['I/poc-note'])
 })
 
+const draftIn = async (tab, id, surface) => {
+  const editor = card(tab, id)
+  await editor.getByLabel('タイトル').fill('UNSAVED-' + surface)
+  if (id === 'poc-note') await editor.getByLabel('本文').fill('DRAFT-BODY-' + surface)
+  else {
+    await editor.getByLabel('完了').uncheck()
+    await editor.getByLabel('期限').fill(surface === 'I' ? '2026-12-21' : '2026-12-22')
+  }
+}
+const expectDraft = async (tab, id, surface) => {
+  const editor = card(tab, id)
+  await expect(editor.getByLabel('タイトル')).toHaveValue('UNSAVED-' + surface)
+  if (id === 'poc-note') await expect(editor.getByLabel('本文')).toHaveValue('DRAFT-BODY-' + surface)
+  else {
+    await expect(editor.getByLabel('完了')).not.toBeChecked()
+    await expect(editor.getByLabel('期限')).toHaveValue(surface === 'I' ? '2026-12-21' : '2026-12-22')
+  }
+}
+
 for (const id of ['poc-note', 'poc-todo']) {
   for (const condition of ['停止判明', '期限切れ', '確認失敗'] as const) {
     for (const action of ['I erase', 'P erase', 'P remove'] as const) {
-      test('D-04 ' + id + ' / ' + condition + ' / ' + action, async ({ page, context, local }) => {
+      test('D-04 R04 ' + id + ' / ' + condition + ' / ' + action, async ({ page, context, local }, info) => {
+        test.setTimeout(55_000)
         const individual = await context.newPage()
-        await fakeClock(page)
-        await fakeClock(individual)
+        for (const tab of [page, individual]) {
+          await fakeClock(tab)
+          await controlledPolling(tab)
+        }
         const other = await seed(page, individual, local.url, id)
         const actor = action === 'I erase' ? individual : page
         const surface = action === 'I erase' ? 'I' : 'P'
         const target = surface + '/' + id
-        await fillTitle(page, id, 'UNSAVED-P')
-        await fillTitle(individual, id, 'UNSAVED-I')
+        const actorPath = surface === 'P' ? '/panel/' : path(id)
+        const stale = await context.newPage()
+        await controlledPolling(stale)
+        await stale.goto(local.url + actorPath)
+        await expect(card(stale, id).getByLabel('タイトル')).toHaveValue('TARGET-' + surface)
+        await draftIn(stale, id, surface)
+        await draftIn(page, id, 'P')
+        await draftIn(individual, id, 'I')
         const blob = card(page, 'poc-blob')
         await blob.getByRole('button', { name: '処理', exact: true }).click()
         const done = page.waitForEvent('download')
@@ -194,15 +222,22 @@ for (const id of ['poc-note', 'poc-todo']) {
           name: action === 'P remove' ? '配置を削除' : 'この面の保存内容を消去',
         })
         const before = await storage(actor)
+        const reason = { 停止判明: 'stopped', 期限切れ: 'expired', 確認失敗: 'failed' }[condition]
+        const assertHidden = async () => {
+          for (const tab of [page, individual]) {
+            await expect(card(tab, id).getByText('利用不可（' + reason + '）')).toBeVisible()
+            await expect(card(tab, id).locator('input,textarea')).toHaveCount(0)
+            await expect(card(tab, id).getByRole('button', { name: '明示保存' })).toHaveCount(0)
+            await expect(card(tab, id)).not.toContainText(/TARGET|UNSAVED|DRAFT-BODY/)
+            expect(await card(tab, id).evaluate(el => el.outerHTML)).not.toMatch(/TARGET|UNSAVED|DRAFT-BODY/)
+          }
+        }
+
         await operation.click()
         await expect(confirm(actor)).toBeVisible()
         await stop(local, [page, individual], condition, [id])
-        for (const tab of [page, individual]) {
-          await expect(card(tab, id).getByText(/利用不可/)).toBeVisible()
-          await expect(card(tab, id).getByLabel('タイトル')).toHaveCount(0)
-          await expect(card(tab, id).getByRole('button', { name: '明示保存' })).toHaveCount(0)
-        }
-        await expect(confirm(actor)).not.toContainText(/TARGET|UNSAVED|OTHER/)
+        await assertHidden()
+        await expect(confirm(actor)).not.toContainText(/TARGET|UNSAVED|DRAFT-BODY|OTHER/)
         await confirm(actor).getByRole('button', { name: '取消' }).click()
         expect(await storage(actor)).toEqual(before)
         if (condition === '停止判明') {
@@ -211,37 +246,79 @@ for (const id of ['poc-note', 'poc-todo']) {
           await expect(card(page, other).getByLabel('タイトル')).toHaveValue('OTHER-SESSION-DRAFT')
         } else await expect(card(page, other).getByLabel('タイトル')).toHaveCount(0)
 
-        // Keep the original atomic operation, then use a separate injected residual for removal.
+        local.setResponder(undefined)
+        await local.publish(publication(3))
+        await Promise.all([page, individual].map(tab => ms(tab, 0)))
+        await Promise.all([page, individual].map(poll))
+        await expectDraft(page, id, 'P')
+        await expectDraft(individual, id, 'I')
+
+        await stop(local, [page, individual], condition, [id], 4)
+        await assertHidden()
         await breakWrite(actor, 'abort')
         await operation.click()
+        await expect(confirm(actor)).not.toContainText(/TARGET|UNSAVED|DRAFT-BODY|OTHER/)
         await confirm(actor).getByRole('button', { name: '消去を確定' }).click()
         await expect(actor.getByText(/残存不明/)).toBeVisible()
         expect(await storage(actor)).toEqual(before)
-        local.setResponder(undefined)
-        await local.publish(publication(3, [id]))
-        if (action === 'P remove') {
-          await storage(actor, { layout: { version: 1, items: before.layout!.items.filter(item => item.id !== id) },
-            pending: [target] })
-        }
-        await actor.reload()
-        if (action === 'P remove') {
-          await expect(card(actor, id)).toHaveCount(0)
-          await actor.getByRole('button', { name: '残存消去を再試行' }).click()
-        } else {
-          await expect(card(actor, id).getByText(/利用不可/)).toBeVisible()
-          await operation.click()
-        }
-        await expect(confirm(actor)).not.toContainText(/TARGET|UNSAVED|OTHER/)
+
+        // Retry the atomic failure on the same page and under the same reason.
+        await expect(card(actor, id).getByText('利用不可（' + reason + '）')).toBeVisible()
+        await actor.getByRole('button', { name: '消去を再試行', exact: true }).click()
+        await expect(confirm(actor)).not.toContainText(/TARGET|UNSAVED|DRAFT-BODY|OTHER/)
         await confirm(actor).getByRole('button', { name: '消去を確定' }).click()
         await expect(actor.getByText('消去しました', { exact: true })).toBeVisible()
-        await actor.reload()
         const after = await storage(actor)
         expect(after.data[target]).toBeUndefined()
         expect(after.pending).toEqual([])
         const independent = surface === 'I' ? 'P/' + id : 'I/' + id
         expect(after.data[independent]).toEqual(before.data[independent])
         expect(after.data['P/' + other]).toEqual(before.data['P/' + other])
+
+        // A fresh visit has no previous lease. For expiry, keep the first request in flight.
+        if (condition === '期限切れ') local.setResponder(() => {})
+        if (action === 'P remove') {
+          // Independent synthetic partial failure: only the placement is missing.
+          await storage(actor, { data: { ...after.data, [target]: before.data[target] }, pending: [target] })
+        }
+        const visitor = await context.newPage()
+        await controlledPolling(visitor)
+        await visitor.goto(local.url + actorPath)
+        const revisitReason = condition === '期限切れ' ? 'initial' : reason
+        if (action === 'P remove') {
+          await expect(card(visitor, id)).toHaveCount(0)
+          const responses = () => visitor.evaluate(() => performance
+            .getEntriesByType('resource').filter(entry => entry.name.includes('/publication.json')).length)
+          if (condition === '期限切れ') expect(await responses()).toBe(0)
+          else await expect.poll(responses).toBeGreaterThan(0)
+          await visitor.getByRole('button', { name: '残存消去を再試行' }).click()
+          await expect(confirm(visitor)).not.toContainText(/TARGET|UNSAVED|DRAFT-BODY|OTHER/)
+          await confirm(visitor).getByRole('button', { name: '消去を確定' }).click()
+          await expect(visitor.getByText('消去しました', { exact: true })).toBeVisible()
+        } else {
+          await expect(card(visitor, id).getByText('利用不可（' + revisitReason + '）')).toBeVisible()
+          await expect(card(visitor, id).locator('input,textarea')).toHaveCount(0)
+          await expect(card(visitor, id).getByRole('button', { name: 'この面の保存内容を消去' })).toBeEnabled()
+        }
+        await visitor.reload()
+        expect((await storage(visitor)).data[target]).toBeUndefined()
+        expect((await storage(visitor)).data[independent]).toEqual(before.data[independent])
+        expect((await storage(visitor)).data['P/' + other]).toEqual(before.data['P/' + other])
+
+        local.setResponder(undefined)
+        await local.publish(publication(5))
+        await Promise.all([page, individual].map(tab => ms(tab, 0)))
+        await Promise.all([actor, stale].map(poll))
+        if (action !== 'P remove') {
+          await expect(card(actor, id).getByLabel('タイトル')).toHaveValue('')
+        } else {
+          await expect(card(actor, id)).toHaveCount(0)
+        }
+        await card(stale, id).getByRole('button', { name: '明示保存' }).click()
+        await expect(stale.getByText(/別タブで変更済みです/)).toBeVisible()
+        expect((await storage(actor)).data[target]).toBeUndefined()
         expect(await readFile((await download.path())!, 'utf8')).toBe('poc:poc_source_alpha')
+        info.annotations.push({ type: '停止理由 / 再訪', description: reason + ' / ' + revisitReason })
       })
     }
   }
