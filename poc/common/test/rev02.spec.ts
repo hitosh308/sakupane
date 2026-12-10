@@ -188,7 +188,7 @@ for (const mode of ['unavailable', 'denied']) {
     await tool.getByRole('group', { name: '見出し' }).getByLabel('本文').fill('ABC')
     await tool.getByRole('button', { name: '計測' }).click()
     await tool.getByRole('button', { name: 'コピー' }).click()
-    await expect(tool.getByText('コピーできません', { exact: true })).toBeVisible()
+    await expect(tool.getByText(/コピーできません.*結果を選択してコピーしてください/)).toBeVisible()
     await expect(tool.getByText('コピーしました', { exact: true })).toHaveCount(0)
     await expect(tool.getByText(/見出し 3/)).toBeVisible()
     expect(await page.evaluate(() => Reflect.get(window, 'pocCopyFailure')))

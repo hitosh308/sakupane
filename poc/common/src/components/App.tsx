@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { PublicationGate } from '../lib/state'
-import { empty, erase, pendingHealth, pendingKeys, placements, read, save, savedValue, unknownPending, validLayout, write,
+import { empty, erase, pendingHealth, pendingKeys, placements, read, save, savedValue, storageConflict, unknownPending, validLayout, write,
   type Placement, type Saved, type Snapshot, type Surface } from '../lib/storage'
 import { erasePath, panelTool, persistent, toolById, toolPath, tools, type Tool } from '../lib/tools'
 import { BlobTool, Counter, Editor } from './Tools'
@@ -33,6 +33,9 @@ export function App({ version, page, id }: Props) {
   const [snapshot, setSnapshot] = useState(empty)
   const [loaded, setLoaded] = useState(false)
   const [storageError, setStorageError] = useState('')
+  const [restoreError, setRestoreError] = useState('')
+  const checkedEpochs = useRef(new Map<string, number>())
+  const needsStorageCheck = (tool: string) => (epochs.current.get(tool) ?? 0) !== (checkedEpochs.current.get(tool) ?? 0)
   const [notice, setNotice] = useState<{ text: string; permitted?: () => boolean }>()
   const [edit, setEdit] = useState(false)
   const [expanded, setExpanded] = useState<string>()
@@ -44,6 +47,7 @@ export function App({ version, page, id }: Props) {
   const clears = useRef(new Map<string, number>())
   const drag = useRef<{ id: string; resize: boolean }>()
   const writing = useRef(false)
+  const [writePending, setWritePending] = useState(false)
   const busy = useRef(false)
   const previousFocus = useRef<HTMLElement>()
   const confirmation = useRef<HTMLButtonElement>(null)
@@ -64,11 +68,40 @@ export function App({ version, page, id }: Props) {
   }, [])
   useEffect(() => {
     let active = true
-    read().then(state => { if (active) setSnapshot(state) }, () => {
-      if (active) setStorageError('保存領域を利用できません')
+    read().then(state => { if (active) setSnapshot(state) }, (error: unknown) => {
+      if (active) setStorageError(error instanceof Error && error.message === unknownPending
+        ? unknownPending : '保存領域を利用できません')
     }).finally(() => { if (active) setLoaded(true) })
     return () => { active = false }
   }, [])
+  useEffect(() => {
+    if (!loaded || writePending || restoreError || storageError === unknownPending ||
+        (page !== 'tool' && page !== 'panel')) return
+    const targets = tools.filter(tool => (page === 'panel' || tool.id === id) &&
+      persistent(tool.id) && allowed(tool.id) && needsStorageCheck(tool.id))
+      .map(tool => ({ id: tool.id, epoch: epochs.current.get(tool.id)! }))
+    if (!targets.length) return
+
+    let active = true
+    const stillAllowed = () => active && !writing.current
+      ? targets.filter(target => allowed(target.id) && epochs.current.get(target.id) === target.epoch)
+      : []
+    void read().then(current => {
+      const checked = stillAllowed()
+      if (!checked.length) return
+      // Every app write advances the shared generation. Keep drafts tied to their original snapshot.
+      if (current.generation !== snapshot.generation) throw new Error(storageConflict)
+      if (pendingHealth(current) === 'unknown') throw new Error(unknownPending)
+      for (const target of checked) checkedEpochs.current.set(target.id, target.epoch)
+      setRender(value => value + 1)
+    }).catch((error: unknown) => {
+      if (!stillAllowed().length) return
+      const message = error instanceof Error ? error.message : ''
+      setRestoreError(message === storageConflict || message === unknownPending ? message
+        : '保存状態を確認できません。再読込すると未保存入力は失われます')
+    })
+    return () => { active = false }
+  }, [render, loaded, snapshot, writePending, restoreError, storageError])
   useEffect(() => { if (confirm) confirmation.current?.focus() }, [confirm])
   useEffect(() => {
     if (!returnFocus) return
@@ -89,6 +122,7 @@ export function App({ version, page, id }: Props) {
     removal?: Removal, permission?: { tool: string; check: () => boolean }) {
     if (writing.current || !loaded || (permission && !permission.check())) return
     writing.current = true
+    setWritePending(true)
     setNotice(undefined)
     const controller = permission && new AbortController()
     if (permission && controller) pendingWrite.current = { tool: permission.tool, controller }
@@ -111,6 +145,7 @@ export function App({ version, page, id }: Props) {
     } finally {
       pendingWrite.current = undefined
       writing.current = false
+      setWritePending(false)
     }
   }
 
@@ -214,13 +249,16 @@ export function App({ version, page, id }: Props) {
     let content
     if (enabled && tool.kind === 'count') content = <Counter key={key} allowed={permit} copyPending={copyPending} />
     if (enabled && tool.kind === 'blob') content = <BlobTool key={key} allowed={permit} busy={busyWithBlob} />
-    if (enabled && persistent(tool.id) && loaded) {
-      try {
-        content = <Editor key={key} id={tool.id} initial={savedValue(snapshot, surface, tool.id)}
-          remembered={drafts.current.get(tool.id)} remember={entry => drafts.current.set(tool.id, entry)}
-          allowed={permit} save={entry => void change(state => save(state, surface, tool.id, entry),
-            '保存しました', undefined, { tool: tool.id, check: permit })} />
-      } catch { content = <p role="alert">保存形式が破損または未対応です。明示消去を選択できます。</p> }
+    if (enabled && persistent(tool.id) && loaded && !restoreError && storageError !== unknownPending) {
+      if (needsStorageCheck(tool.id)) content = <p role="status">保存状態を確認しています。</p>
+      else {
+        try {
+          content = <Editor key={key} id={tool.id} initial={savedValue(snapshot, surface, tool.id)}
+            remembered={drafts.current.get(tool.id)} remember={entry => drafts.current.set(tool.id, entry)}
+            allowed={permit} save={entry => void change(state => save(state, surface, tool.id, entry),
+              '保存しました', undefined, { tool: tool.id, check: permit })} />
+        } catch { content = <p role="alert">保存形式が破損または未対応です。明示消去を選択できます。</p> }
+      }
     }
     const large = expanded === tool.id
     return <section key={tool.id} id={tool.id} aria-label={tool.name} tabIndex={-1}
@@ -302,6 +340,7 @@ export function App({ version, page, id }: Props) {
     {selected && card(selected)}
     {page === 'tool' && selected && persistent(selected.id) && <a href={erasePath(selected.id)}>消去専用ページ</a>}
     {storageError && <p role="alert">{storageError}</p>}
+    {restoreError && <p role="alert">{restoreError}</p>}
     {pendingHealth(snapshot) === 'unknown' && <p role="alert">{unknownPending}</p>}
     {pendingHealth(snapshot) === 'recoverable' && <p role="status">残存情報に空の項目があります。対象を指定した消去は可能です。</p>}
     <p role="status">{(!notice?.permitted || notice.permitted()) && notice?.text}

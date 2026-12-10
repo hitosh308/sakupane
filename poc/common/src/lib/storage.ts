@@ -57,6 +57,7 @@ export function pendingHealth(state: Snapshot) {
 
 export const unknownPending = '残存範囲を特定できません。障害が解消してから再読込し、対象の消去を再試行してください。' +
   '解消できない場合、ブラウザ設定でサイトデータを削除すると、このサイトの他の保存内容や配置も失われます。'
+export const storageConflict = '別タブで変更済みです。再読込すると未保存入力は失われます'
 
 export function savedValue(state: Snapshot, surface: Surface, id: string) {
   const key = keyFor(surface, id)
@@ -86,11 +87,15 @@ interface WritePermit { check: () => boolean; signal: AbortSignal }
 
 export async function write(generation: number, change: (state: Snapshot) => void, permit?: WritePermit) {
   return transact('readwrite', (state) => {
-    if (state.generation !== generation) throw new Error('別タブで変更済みです。再読込すると未保存入力は失われます')
+    if (state.generation !== generation) throw new Error(storageConflict)
     if (pendingHealth(state) === 'unknown') throw new Error(unknownPending)
     change(state)
     state.generation++
   }, permit)
+}
+
+function isRecord(value: unknown) {
+  return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype
 }
 
 async function transact(mode: IDBTransactionMode, change?: (state: Snapshot) => void, permit?: WritePermit) {
@@ -137,9 +142,9 @@ async function transact(mode: IDBTransactionMode, change?: (state: Snapshot) => 
         try {
           check()
           state = request.result === undefined ? empty() : request.result
-          if (!state || !Number.isSafeInteger(state.generation) || state.generation < 0 ||
-              !state.data || typeof state.data !== 'object' || Array.isArray(state.data)) {
-            throw new Error('保存領域の形式が不明です。残存範囲を確定できません')
+          if (!isRecord(state) || !Number.isSafeInteger(state.generation) || state.generation < 0 ||
+              !isRecord(state.data)) {
+            throw new Error(unknownPending)
           }
           if (!change) return
           change(state)

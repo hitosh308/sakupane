@@ -55,7 +55,7 @@ export function Counter({ allowed, copyPending }: { allowed: Allowed; copyPendin
       await writeText.call(clipboard, payload)
       if (isCurrent()) setStatus('コピーしました')
     } catch {
-      if (isCurrent()) setStatus('コピーできません')
+      if (isCurrent()) setStatus('コピーできません。表示された結果を選択してコピーしてください。')
     } finally {
       copyPending.current = false
     }
