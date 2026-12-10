@@ -135,6 +135,7 @@ export function Editor({ id, initial, remembered, remember, allowed, save }: {
 export function BlobTool({ allowed, busy }: { allowed: Allowed; busy: (running: boolean) => void }) {
   const [fixture, setFixture] = useState<Fixture>('A')
   const [result, setResult] = useState<JobOutput | null>(null)
+  const currentResult = useRef<JobOutput | null>(null)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const outputUrl = useRef('')
@@ -154,6 +155,7 @@ export function BlobTool({ allowed, busy }: { allowed: Allowed; busy: (running: 
       release()
       setRunning(active)
       callbacks.current.busy(active)
+      currentResult.current = next
       setResult(next)
       setError(failure ?? '')
     },
@@ -181,13 +183,13 @@ export function BlobTool({ allowed, busy }: { allowed: Allowed; busy: (running: 
       <p>出力 SHA-256 <code>{result.outputHash}</code></p>
       <a href="#poc-blob" onClick={e => {
         e.preventDefault()
-        if (!allowed()) return
+        if (!allowed() || currentResult.current !== result) return
         release()
         const download = document.createElement('a')
         outputUrl.current = URL.createObjectURL(new Blob([result.output], { type: 'text/plain' }))
         download.href = outputUrl.current
         download.download = 'poc-result.txt'
-        if (allowed()) download.click()
+        if (allowed() && currentResult.current === result) download.click()
         releaseTimer.current = setTimeout(release, 0)
       }}>結果の取得</a>
     </div>}

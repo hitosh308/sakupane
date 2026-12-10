@@ -295,7 +295,6 @@ for (const surface of ['I', 'P']) {
       }, { initial: releases, hold: from === 'running' })
       await page.goto(local.url + (surface === 'P' ? '/panel/' : path('poc-blob')))
       const blob = card(page, 'poc-blob')
-      const clear = blob.getByRole('button', { name: 'クリア' })
       const source = blob.getByLabel('合成入力')
       await source.selectOption('B')
       await blob.getByRole('button', { name: from === 'error' ? '合成失敗を実行' : '処理', exact: true }).click()
@@ -307,7 +306,12 @@ for (const surface of ['I', 'P']) {
         await blob.getByRole('link', { name: '結果の取得' }).click()
         await downloaded
       }
-      await clear.click()
+      await blob.evaluate(element => {
+        const trigger = [...element.querySelectorAll('button')].find(button => button.textContent === 'クリア')!
+        const staleLink = element.querySelector('a[href="#poc-blob"]') as HTMLAnchorElement | null
+        trigger.click()
+        staleLink?.click()
+      })
       await expect(source).toHaveValue('A')
       await expect(blob.getByRole('link', { name: '結果の取得' })).toHaveCount(0)
       await expect(blob.getByText(/処理失敗|^処理中$/)).toHaveCount(0)

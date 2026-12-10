@@ -48,8 +48,8 @@ async function verifyProjection(candidate, files, state) {
   const version = root.querySelector('body')?.getAttribute('data-version')
   if (!['v1', 'v2'].includes(version) || state?.format !== 1 ||
       !Number.isSafeInteger(state.revision) || state.revision < 1 ||
-      !Array.isArray(state.apps) || !state.apps.includes(version) ||
-      !state.allow || Array.isArray(state.allow) ||
+      !Array.isArray(state.apps) || !state.apps.every(app => typeof app === 'string') || !state.apps.includes(version) ||
+      !state.allow || typeof state.allow !== 'object' || Array.isArray(state.allow) ||
       Object.values(state.allow).some(flag => typeof flag !== 'boolean')) {
     throw new Error('incompatible app')
   }

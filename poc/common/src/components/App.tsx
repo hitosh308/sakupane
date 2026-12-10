@@ -40,7 +40,7 @@ export function App({ version, page, id }: Props) {
   const [failed, setFailed] = useState<Removal>()
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
-  const [clears, setClears] = useState<Record<string, number>>({})
+  const clears = useRef(new Map<string, number>())
   const drag = useRef<{ id: string; resize: boolean }>()
   const writing = useRef(false)
   const busy = useRef(false)
@@ -185,11 +185,11 @@ export function App({ version, page, id }: Props) {
       if (removal.id) {
         const target = removal.id
         drafts.current.delete(target)
-        setClears(values => ({ ...values, [target]: (values[target] ?? 0) + 1 }))
+        clears.current.set(target, (clears.current.get(target) ?? 0) + 1)
         if (removal.action === 'remove' && expanded === target) setExpanded(undefined)
       } else {
         drafts.current.clear()
-        setClears(values => Object.fromEntries(tools.map(tool => [tool.id, (values[tool.id] ?? 0) + 1])))
+        for (const tool of tools) clears.current.set(tool.id, (clears.current.get(tool.id) ?? 0) + 1)
         setExpanded(undefined)
       }
       setReturnFocus(removal.action === 'remove' ? { id: nextFocus } : { opener: true })
@@ -201,8 +201,10 @@ export function App({ version, page, id }: Props) {
   function card(tool: Tool, item?: Placement, index = 0) {
     const enabled = page !== 'erase' && allowed(tool.id)
     const epoch = epochs.current.get(tool.id) ?? 0
-    const key = tool.id + ':' + epoch + ':' + (clears[tool.id] ?? 0)
-    const permit = () => allowed(tool.id) && (epochs.current.get(tool.id) ?? 0) === epoch
+    const clearEpoch = clears.current.get(tool.id) ?? 0
+    const key = tool.id + ':' + epoch + ':' + clearEpoch
+    const permit = () => allowed(tool.id) && (epochs.current.get(tool.id) ?? 0) === epoch &&
+      (clears.current.get(tool.id) ?? 0) === clearEpoch
     let content
     if (enabled && tool.kind === 'count') content = <Counter key={key} allowed={permit} />
     if (enabled && tool.kind === 'blob') content = <BlobTool key={key} allowed={permit} busy={busyWithBlob} />
