@@ -1,0 +1,5 @@
+---
+const { id, page, version } = Astro.props
+---
+<div data-poc-app data-id={id} data-page={page} data-version={version}></div>
+<script src="../mount.tsx"></script>

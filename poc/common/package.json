@@ -1,0 +1,32 @@
+{
+  "name": "sakupane-common-poc",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.24.0",
+    "npm": "11.21.3"
+  },
+  "packageManager": "npm@11.21.3",
+  "scripts": {
+    "build": "astro build",
+    "check": "astro check",
+    "unit": "vitest run",
+    "browser": "playwright test",
+    "verify": "node test/verify.mjs"
+  },
+  "dependencies": {
+    "@astrojs/preact": "6.1.6",
+    "astro": "7.4.14",
+    "preact": "10.29.8"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@playwright/test": "1.65.2",
+    "typescript": "6.0.3",
+    "vitest": "5.0.5"
+  },
+  "overrides": {
+    "css-what": "8.1.0"
+  }
+}

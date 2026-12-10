@@ -1,0 +1,58 @@
+name: TEC-003 Common PoC
+
+on:
+  pull_request:
+    paths:
+      - 'poc/common/**'
+      - '.github/workflows/common-poc.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tec-003-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: poc/common
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: poc/common/.nvmrc
+          package-manager-cache: false
+      - name: Install the pinned package manager
+        run: npm install --global npm@11.21.3
+      - name: Install and validate locked dependencies
+        run: npm ci
+      - name: Build and inspect synthetic static artifacts
+        run: npm run verify
+      - name: Install browser and system dependencies
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Run deterministic checks and isolated Chromium scenarios
+        run: |
+          unit=0
+          browser=0
+          npm run unit || unit=$?
+          npm run browser || browser=$?
+          test "$unit" -eq 0 && test "$browser" -eq 0
+      - name: Keep evidence for the tested head
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: tec-003-evidence-${{ github.event.pull_request.head.sha }}
+          path: |
+            poc/common/evidence/*.json
+          if-no-files-found: warn
+          retention-days: 14

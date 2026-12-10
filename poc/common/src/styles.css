@@ -1,0 +1,46 @@
+:root {
+  color: #162638;
+  background: #f5f7fb;
+  font: 100%/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: #102741; }
+nav, main { max-width: 86rem; margin: auto; padding: 1rem; }
+nav { display: flex; flex-wrap: wrap; gap: 1rem; }
+nav a { color: #fff; }
+a { color: #164978; }
+button, input, select, textarea { font: inherit; }
+button, input, select, textarea {
+  color: #162638;
+  background: #fff;
+  border: 1px solid #53677e;
+  border-radius: .3rem;
+  padding: .35rem .55rem;
+  max-width: 100%;
+}
+button:not(:disabled) { cursor: pointer; }
+button:disabled { background: #e7ebf0; color: #53677e; }
+:focus-visible { outline: 3px solid #164978; outline-offset: 2px; }
+nav a:focus-visible { outline-color: #fff; }
+label { display: block; margin: .5rem 0; }
+label input:not([type=checkbox]), label textarea { display: block; width: 100%; }
+textarea { min-height: 4rem; }
+fieldset { min-inline-size: 0; border: 1px solid #53677e; }
+h2 { margin-top: 0; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0; }
+.card, .confirmation { padding: 1rem; border: 1px solid #53677e; border-radius: .4rem; background: #fff; overflow-wrap: anywhere; min-width: 0; }
+.card button { margin: .25rem; }
+.size-2 { grid-column: span 2; }
+.expanded { grid-column: 1 / -1; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.layout-actions { border-top: 1px solid #53677e; margin-top: .75rem; padding-top: .75rem; }
+.drop-size { border: 1px dashed #53677e; padding: .35rem; }
+.listing li { margin-bottom: .35rem; }
+.listing button { margin-inline-start: .5rem; }
+.confirmation { position: sticky; bottom: 0; }
+.confirmation button { margin-right: .5rem; }
+@media (max-width: 47rem) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .size-2, .expanded { grid-column: 1; }
+}

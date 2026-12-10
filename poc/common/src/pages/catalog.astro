@@ -1,0 +1,10 @@
+---
+import Layout from '../components/Layout.astro'
+import Mount from '../components/Mount.astro'
+import { appVersion, publicTools } from '../lib/static'
+import { toolPath } from '../lib/tools'
+---
+<Layout title="カタログ" description="共通基盤PoCのツールを探す。" canonical="/catalog/" version={appVersion}>
+  <noscript><ul>{publicTools.map(tool => <li><a href={toolPath(tool.id)}>{tool.name}</a></li>)}</ul></noscript>
+  <Mount page="catalog" version={appVersion} />
+</Layout>

@@ -1,0 +1,16 @@
+{
+  "head": "1b33b9b0695de684d1e7ed37998868d81f799f10",
+  "browser": "Chromium 156.0.8078.79 Linux x64",
+  "toolchain": "Node.js 24.24.0 / npm 11.21.3 / Playwright 1.65.2",
+  "browserRun": "Old HEAD in a detached worktree, old dist and harness, seven cases from review.spec.ts",
+  "results": {
+    "R01": { "expected": "generation 1 and old value", "observed": "generation 2 and new value after lease expiry at put success" },
+    "R02": { "expected": "one native copy event, no asynchronous writeText call", "observed": "zero native events, one call to the instrumented asynchronous writeText" },
+    "R03": { "expected": "refuse stopped-state mismatch", "observed": "the compatible candidate with old catalog and canonical was accepted" },
+    "R04": { "expected": "DRAFT-TITLE after cancellation and reauthorization", "observed": "STORED" },
+    "R05": { "expected": "scoped erase under a null pending slot reports success", "observed": "no successful erase; residual remains unknown" },
+    "R06": { "expected": "next placement focused after keyboard deletion", "observed": "next placement inactive" },
+    "R07": { "expected": "fixture A after clear", "observed": "fixture B after clear" },
+    "R08": { "expected": "reject unchanged SVG", "observed": "legacy /fill/ check accepted the unchanged input string" }
+  }
+}

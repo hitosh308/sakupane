@@ -1,0 +1,14 @@
+---
+import Layout from '../../components/Layout.astro'
+import Mount from '../../components/Mount.astro'
+import { appVersion, stopped } from '../../lib/static'
+import { persistent, toolPath, tools } from '../../lib/tools'
+export function getStaticPaths() {
+  return tools.filter(tool => persistent(tool.id)).map(tool => ({ params: { id: tool.id }, props: { tool } }))
+}
+const { tool } = Astro.props
+---
+<Layout title={tool.name + 'の保存内容を消去'} description="このブラウザで個別ページに保存した内容の消去。" noindex version={appVersion}>
+  <Mount id={tool.id} page="erase" version={appVersion} />
+  {!stopped.has(tool.id) && <a href={toolPath(tool.id)}>個別ページへ</a>}
+</Layout>
