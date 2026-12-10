@@ -1,6 +1,7 @@
 export const POLL = 15_000
 export const TIMEOUT = 5_000
 export const LEASE = 60_000
+const HTTP_DATE_TOLERANCE = 10_000
 export type Availability = 'initial' | 'allowed' | 'stopped' | 'expired' | 'failed'
 export interface Publication {
   format: 1
@@ -86,7 +87,8 @@ export class PublicationGate {
           !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '') ||
           !/(?:^|,)\s*no-store\s*(?:,|$)/i.test(response.headers.get('cache-control') ?? '') ||
           (age !== null && age !== '0') || !Number.isFinite(date) ||
-          date < start.wall - 2_000 || date > this.clock().wall + 2_000) throw new Error('freshness')
+          date < start.wall - HTTP_DATE_TOLERANCE ||
+          date > this.clock().wall + HTTP_DATE_TOLERANCE) throw new Error('freshness')
       const body = await response.text()
       if (id !== this.request) return
       if (duration(start, this.clock()) >= TIMEOUT ||
