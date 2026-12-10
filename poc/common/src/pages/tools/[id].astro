@@ -1,0 +1,21 @@
+---
+import Layout from '../../components/Layout.astro'
+import Mount from '../../components/Mount.astro'
+import { appVersion, publicTools, stopped } from '../../lib/static'
+import { erasePath, persistent, toolPath, tools } from '../../lib/tools'
+export function getStaticPaths() {
+  const eraseOnly = tools.filter(tool => persistent(tool.id) && stopped.has(tool.id))
+  return [...publicTools, ...eraseOnly].map(tool => ({
+    params: { id: tool.id }, props: { tool, suspended: stopped.has(tool.id) },
+  }))
+}
+const { tool, suspended } = Astro.props
+const description = suspended ? '提供停止中のツールです。保存内容の消去は可能です。' :
+  tool.name + 'のブラウザ内操作を合成データで確認するページです。'
+---
+<Layout title={tool.name} description={description} canonical={suspended ? undefined : toolPath(tool.id)}
+  noindex={suspended} version={appVersion}>
+  <p>{description}</p>
+  {suspended ? <a href={erasePath(tool.id)}>消去専用ページ</a> :
+    <Mount id={tool.id} page="tool" version={appVersion} />}
+</Layout>

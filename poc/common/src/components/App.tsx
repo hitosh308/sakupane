@@ -1,0 +1,263 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { PublicationGate } from '../lib/state'
+import { empty, erase, placements, read, save, savedValue, validLayout, write,
+  type Placement, type Snapshot, type Surface } from '../lib/storage'
+import { erasePath, panelTool, persistent, toolById, toolPath, tools, type Tool } from '../lib/tools'
+import { BlobTool, Counter, Editor } from './Tools'
+
+interface Props { version: string; page: 'catalog' | 'panel' | 'tool' | 'erase'; id?: string }
+interface Removal { action: 'erase' | 'remove' | 'reset'; id?: string }
+
+export function App({ version, page, id }: Props) {
+  const [render, setRender] = useState(0)
+  const gate = useRef<PublicationGate>()
+  const epochs = useRef(new Map<string, number>())
+  const permissions = useRef(new Map<string, boolean>())
+  gate.current ??= new PublicationGate(version, () => {
+    for (const tool of tools) {
+      const enabled = gate.current?.status(tool.id) === 'allowed'
+      if (!enabled && permissions.current.get(tool.id)) {
+        epochs.current.set(tool.id, (epochs.current.get(tool.id) ?? 0) + 1)
+      }
+      permissions.current.set(tool.id, enabled)
+    }
+    setRender(value => value + 1)
+  })
+  const status = (tool: string) => gate.current!.status(tool)
+  const allowed = (tool: string) => status(tool) === 'allowed'
+  const [snapshot, setSnapshot] = useState(empty)
+  const [loaded, setLoaded] = useState(false)
+  const [storageError, setStorageError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [edit, setEdit] = useState(false)
+  const [expanded, setExpanded] = useState<string>()
+  const [running, setRunning] = useState(false)
+  const [confirm, setConfirm] = useState<Removal>()
+  const [failed, setFailed] = useState<Removal>()
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('')
+  const [clears, setClears] = useState<Record<string, number>>({})
+  const drag = useRef<{ id: string; resize: boolean }>()
+  const writing = useRef(false)
+  const busy = useRef(false)
+  const previousFocus = useRef<HTMLElement>()
+  const confirmation = useRef<HTMLButtonElement>(null)
+  const surface: Surface = page === 'panel' ? 'P' : 'I'
+
+  useEffect(() => gate.current!.watch(), [])
+  useEffect(() => {
+    let active = true
+    read().then(state => { if (active) setSnapshot(state) }, () => {
+      if (active) setStorageError('保存領域を利用できません')
+    }).finally(() => { if (active) setLoaded(true) })
+    return () => { active = false }
+  }, [])
+  useEffect(() => { if (confirm) confirmation.current?.focus() }, [confirm])
+
+  const initial = () => placements(tools.filter(tool => tool.initial && panelTool(tool) && allowed(tool.id)).map(tool => tool.id))
+  const valid = validLayout(snapshot.layout)
+  const items = (valid ? snapshot.layout?.items : undefined) ?? initial()
+  const selected = id && toolById.get(id)
+  const canVerify = status('') === 'stopped'
+  const busyWithBlob = (active: boolean) => { busy.current = active; setRunning(active) }
+
+  async function change(update: (state: Snapshot) => void, success: string, removal?: Removal) {
+    if (writing.current || !loaded) return
+    writing.current = true
+    setNotice('')
+    try {
+      const next = await write(snapshot.generation, update)
+      setSnapshot(next)
+      if (removal) setFailed(undefined)
+      setNotice(success)
+      return true
+    } catch (error) {
+      if (removal) setFailed(removal)
+      setNotice((error instanceof Error ? error.message : '保存処理に失敗しました') +
+        (removal ? '。対象の保存内容が残っている可能性があります（残存不明）。' : '。未保存です。'))
+      return false
+    } finally {
+      writing.current = false
+    }
+  }
+
+  useEffect(() => {
+    if (!loaded || !canVerify || snapshot.layout !== null || storageError || page !== 'panel') return
+    void change(state => { state.layout = { version: 1, items: initial() } }, '初期配置を保存しました')
+  }, [loaded, render, snapshot.layout])
+
+  function setItems(next: Placement[], guard?: string) {
+    if (!valid || !validLayout({ version: 1, items: next })) return
+    void change(state => {
+      if (guard && !allowed(guard)) throw new Error('提供を確認できません')
+      state.layout = { version: 1, items: next }
+    }, '配置を保存しました')
+  }
+
+  function add(tool: Tool) {
+    if (!allowed(tool.id) || !panelTool(tool) || !valid) return
+    if (items.some(item => item.id === tool.id)) {
+      setNotice('配置済みです')
+      if (page === 'panel') document.getElementById(tool.id)?.focus()
+      return
+    }
+    if (items.length >= 30) { setNotice('最大30件です'); return }
+    setItems([...items, { id: tool.id, size: 1 }], tool.id)
+  }
+
+  function move(id: string, to: number) {
+    if (!edit || busy.current) return
+    const from = items.findIndex(item => item.id === id)
+    if (from < 0 || to < 0 || to >= items.length || from === to) return
+    const next = items.slice()
+    next.splice(to, 0, ...next.splice(from, 1))
+    setItems(next)
+  }
+
+  function resize(id: string, size: 1 | 2) {
+    if (edit && !busy.current) setItems(items.map(item => item.id === id ? { id, size } : item))
+  }
+
+  function ask(removal: Removal) {
+    if (busy.current && (removal.action === 'reset' || removal.id === 'poc-blob')) return
+    previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    setConfirm(removal)
+  }
+
+  function closeConfirm() {
+    setConfirm(undefined)
+    previousFocus.current?.focus()
+  }
+
+  async function remove(removal: Removal) {
+    closeConfirm()
+    if (busy.current && (removal.action === 'reset' || removal.id === 'poc-blob')) return
+    const success = await change(state => {
+      if (removal.action === 'reset') {
+        for (const id of tools.map(tool => tool.id)) erase(state, 'P', id)
+        state.layout = { version: 1, items: initial() }
+      } else if (removal.id) {
+        erase(state, surface, removal.id)
+        if (removal.action === 'remove' && validLayout(state.layout)) {
+          state.layout = {
+            version: 1,
+            items: (state.layout?.items ?? initial()).filter(item => item.id !== removal.id),
+          }
+        }
+      }
+    }, '消去しました', removal)
+    if (success) {
+      if (removal.id) {
+        const target = removal.id
+        setClears(values => ({ ...values, [target]: (values[target] ?? 0) + 1 }))
+        if (removal.action === 'remove' && expanded === target) setExpanded(undefined)
+      } else {
+        setClears(values => Object.fromEntries(tools.map(tool => [tool.id, (values[tool.id] ?? 0) + 1])))
+        setExpanded(undefined)
+      }
+    }
+  }
+
+  function card(tool: Tool, item?: Placement, index = 0) {
+    const enabled = page !== 'erase' && allowed(tool.id)
+    const key = tool.id + ':' + (epochs.current.get(tool.id) ?? 0) + ':' + (clears[tool.id] ?? 0)
+    let content
+    if (enabled && tool.kind === 'count') content = <Counter key={key} allowed={() => allowed(tool.id)} />
+    if (enabled && tool.kind === 'blob') content = <BlobTool key={key} allowed={() => allowed(tool.id)} busy={busyWithBlob} />
+    if (enabled && persistent(tool.id) && loaded) {
+      try {
+        content = <Editor key={key} id={tool.id} initial={savedValue(snapshot, surface, tool.id)}
+          allowed={() => allowed(tool.id)} save={entry => void change(state => {
+            if (!allowed(tool.id)) throw new Error('提供を確認できません')
+            save(state, surface, tool.id, entry)
+          }, '保存しました')} />
+      } catch { content = <p role="alert">保存形式が破損または未対応です。明示消去を選択できます。</p> }
+    }
+    const large = expanded === tool.id
+    return <section key={tool.id} id={tool.id} aria-label={tool.name} tabIndex={-1}
+      class={item ? 'card size-' + item.size + (large ? ' expanded' : '') : 'card'}
+      data-position={item ? index : undefined} data-size={item?.size}
+      onDragOver={e => { if (drag.current && !busy.current) e.preventDefault() }}
+      onDrop={e => {
+        e.preventDefault()
+        const source = drag.current
+        drag.current = undefined
+        if (!source || source.resize) return
+        move(source.id, index)
+      }}>
+      <h2>{tool.name}</h2>
+      {!enabled && <p role="status">利用不可（{page === 'erase' ? '消去専用' : status(tool.id)}）</p>}
+      {item && edit && <div class="actions layout-actions">
+        <button draggable={!running} onDragStart={e => {
+          drag.current = { id: tool.id, resize: false }
+          e.dataTransfer?.setData('text/plain', tool.id)
+        }} onDragEnd={() => { drag.current = undefined }} disabled={running} aria-label="移動ハンドル、前へ"
+          onClick={() => move(tool.id, index - 1)}>前へ</button>
+        <button disabled={running} onClick={() => move(tool.id, index + 1)}>後へ</button>
+        <button draggable={!running} onDragStart={e => {
+          drag.current = { id: tool.id, resize: true }
+          e.dataTransfer?.setData('text/plain', tool.id)
+        }} onDragEnd={() => { drag.current = undefined }} disabled={running}
+          onClick={() => resize(tool.id, item.size === 1 ? 2 : 1)}>幅を変更</button>
+        <span class="drop-size" onDragOver={e => { if (drag.current?.resize) e.preventDefault() }}
+          onDrop={e => {
+            e.preventDefault()
+            e.stopPropagation()
+            if (drag.current?.resize && drag.current.id === tool.id) resize(tool.id, item.size === 1 ? 2 : 1)
+            drag.current = undefined
+          }}>幅変更のドロップ先</span>
+        <button disabled={running && tool.kind === 'blob'} onClick={() => ask({ action: 'remove', id: tool.id })}>配置を削除</button>
+      </div>}
+      {content}
+      {item && tool.kind !== 'dummy' && enabled && <button disabled={running} aria-expanded={large}
+        onClick={() => { if (!busy.current && allowed(tool.id)) setExpanded(large ? undefined : tool.id) }}>
+        {large ? '元の配置に戻る' : '拡大'}</button>}
+      {persistent(tool.id) && <button disabled={!loaded} onClick={() => ask({ action: 'erase', id: tool.id })}>この面の保存内容を消去</button>}
+      {page === 'tool' && enabled && panelTool(tool) && <button onClick={() => add(tool)}>マイパネルに追加</button>}
+    </section>
+  }
+
+  const listing = tools.filter(tool => allowed(tool.id) &&
+    (page === 'catalog' ? !('excluded' in tool) : panelTool(tool)) &&
+    (!category || tool.category === category) && tool.name.toLowerCase().includes(query.trim().toLowerCase()))
+
+  return <>
+    {page === 'panel' && <>
+      <p>配置はこのブラウザ内に保存されます。同期されず、ブラウザデータの消去で失われます。</p>
+      <div class="actions">
+        <button aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? '編集を終了' : '配置を編集'}</button>
+        <button disabled={running || !loaded} onClick={() => ask({ action: 'reset' })}>パネルを初期化</button>
+      </div>
+      {running && <p role="status">処理中は配置変更・拡大切替・初期化を制限します。</p>}
+      {!valid && <p role="alert">配置の保存形式が不明です。明示初期化できます。</p>}
+      {!items.length && <p>配置はありません。下の一覧から追加できます。</p>}
+      <div class="grid">{items.map((item, i) => card(toolById.get(item.id)!, item, i))}</div>
+      {snapshot.pending.filter(key => key.startsWith('P/')).map(key => {
+        const target = key.slice(2)
+        return <p key={key} role="alert">{toolById.get(target)?.name}の保存内容が残っている可能性があります。
+          <button onClick={() => ask({ action: 'remove', id: target })}>残存消去を再試行</button></p>
+      })}
+    </>}
+    {(page === 'panel' || page === 'catalog') && <>
+      <h2>{page === 'panel' ? 'ツールを追加' : 'ツール一覧'}</h2>
+      <label>検索<input type="search" value={query} onInput={e => setQuery(e.currentTarget.value)} /></label>
+      <label>カテゴリ<select value={category} onChange={e => setCategory(e.currentTarget.value)}>
+        {['', 'テキスト', '常設', 'ファイル', '配置'].map(label => <option key={label} value={label}>{label || 'すべて'}</option>)}
+      </select></label>
+      {listing.length === 0 ? <p>該当するツールはありません。</p> : <ul class="listing">
+        {listing.map(tool => <li key={tool.id}><a href={toolPath(tool.id)}>{tool.name}</a>
+          {panelTool(tool) && <button aria-label={tool.name + 'を追加'} onClick={() => add(tool)}>追加</button>}</li>)}
+      </ul>}
+    </>}
+    {selected && card(selected)}
+    {page === 'tool' && selected && persistent(selected.id) && <a href={erasePath(selected.id)}>消去専用ページ</a>}
+    {storageError && <p role="alert">{storageError}</p>}
+    <p role="status">{notice}{notice === '配置済みです' && page !== 'panel' && <a href="/panel/">マイパネルへ</a>}</p>
+    {failed && <button onClick={() => ask(failed)}>消去を再試行</button>}
+    {confirm && <section class="confirmation" role="alertdialog" aria-label="消去の確認">
+      <p>{confirm.action === 'reset' ? 'パネルの配置と保存内容' : '対象の保存内容と未保存入力'}を消去します。</p>
+      <button ref={confirmation} onClick={closeConfirm}>取消</button>
+      <button onClick={() => void remove(confirm)}>消去を確定</button>
+    </section>}
+  </>
+}

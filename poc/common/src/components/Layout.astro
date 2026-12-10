@@ -1,0 +1,21 @@
+---
+import '../styles.css'
+const { title, description, canonical, noindex = false, version } = Astro.props
+---
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} | 共通基盤PoC</title>
+    <meta name="description" content={description} />
+    {canonical && <link rel="canonical" href={new URL(canonical, Astro.site)} />}
+    {noindex && <meta name="robots" content="noindex" />}
+  </head>
+  <body data-version={version}>
+    <header><nav aria-label="主要ナビゲーション">
+      <a href="/">トップ</a><a href="/catalog/">カタログ</a><a href="/panel/">マイパネル</a>
+    </nav></header>
+    <main><h1>{title}</h1><slot /></main>
+  </body>
+</html>

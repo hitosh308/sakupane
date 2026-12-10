@@ -1,0 +1,8 @@
+---
+import Layout from '../components/Layout.astro'
+import { appVersion } from '../lib/static'
+---
+<Layout title="共通基盤PoC" description="合成データで検証する静的ツールの試作。" canonical="/" version={appVersion}>
+  <p>ブラウザ内の合成データで、個別ページとマイパネルの機能を確認できます。</p>
+  <ul><li><a href="/catalog/">ツールを探す</a></li><li><a href="/panel/">マイパネルを開く</a></li></ul>
+</Layout>

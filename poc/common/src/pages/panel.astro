@@ -1,0 +1,8 @@
+---
+import Layout from '../components/Layout.astro'
+import Mount from '../components/Mount.astro'
+import { appVersion } from '../lib/static'
+---
+<Layout title="マイパネル" description="PoCのツールをこのブラウザで使う。" noindex version={appVersion}>
+  <Mount page="panel" version={appVersion} />
+</Layout>
