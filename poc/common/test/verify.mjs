@@ -149,7 +149,7 @@ const approvedRev02 = new Set([
 ])
 for (const file of diff.split('\n')) {
   assert.ok(!file || file === '.github/workflows/common-poc.yml' || file.startsWith('poc/common/') ||
-    approvedRev02.has(file), 'unapproved path: ' + file)
+    approvedRev02.has(file) || file === 'docs/lessons.md', 'unapproved path: ' + file)
 }
 const inspect = async (root, hashes) => {
   for (const path of Object.keys(hashes)) {

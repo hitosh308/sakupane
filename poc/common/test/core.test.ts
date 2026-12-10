@@ -115,6 +115,25 @@ describe('C-02 / C-03 publication lease', () => {
     expect(gate.status('poc-note')).toBe('failed')
   })
 
+  // HTTP Date has whole-second precision. Move both browser clocks together.
+  test.each([
+    ['observed -2,268 ms', 2_268, 2_268, 0, 'allowed'],
+    ['past boundary -10,000 ms', 10_000, 13_000, 0, 'allowed'],
+    ['too far past -10,001 ms', 10_001, 13_001, 0, 'failed'],
+    ['future within +9,000 ms', 0, 3_000, 12_000, 'allowed'],
+    ['future boundary +10,000 ms', 0, 3_000, 13_000, 'allowed'],
+    ['too far future +10,001 ms', 0, 2_999, 13_000, 'failed'],
+  ] as const)('C-02.07 HTTP Date %s', async (_, requestAt, responseAt, dateAt, expected) => {
+    const { network, gate, at } = gateFixture()
+    at(requestAt)
+    network.mockImplementationOnce(async () => {
+      at(responseAt)
+      return reply(publication(), { offset: dateAt })
+    })
+    await gate.refresh()
+    expect(gate.status('poc-note')).toBe(expected)
+  })
+
   test.each([401, 404, 503])('C-03.01 HTTP %s revokes an existing grant immediately', async code => {
     const { network, gate } = gateFixture()
     network.mockResolvedValueOnce(reply(publication())).mockResolvedValueOnce(reply({}, { status: code }))
@@ -161,7 +180,7 @@ describe('C-02 / C-03 publication lease', () => {
     expect(gate.status('poc-note')).toBe('failed')
   })
 
-  test.each([[-1, 100], [12_000, 100], [100, 12_000]])('C-03.04 clock mismatch (%i, %i) expires', async (wall, elapsed) => {
+  test.each([[-1, 100], [2_101, 100], [100, 2_101]])('C-03.04 clock mismatch (%i, %i) expires', async (wall, elapsed) => {
     const { network, gate, at } = gateFixture()
     network.mockResolvedValueOnce(reply(publication()))
     await gate.refresh()
