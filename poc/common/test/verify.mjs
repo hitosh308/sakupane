@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { optimize } from 'svgo'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { manifest, sha } from './server.mjs'
@@ -58,6 +60,13 @@ const auditResult = execute('npm', ['audit', '--audit-level=low', '--json'])
 const audit = JSON.parse(auditResult.stdout)
 await writeFile('evidence/audit.json', JSON.stringify(audit, null, 2))
 assert.equal(auditResult.status, 0, 'audit must complete and contain no known vulnerabilities')
+// Exercise both consumers of the security override with harmless selector fixtures.
+const fromPrerender = createRequire(import.meta.resolve('vite-prerender-plugin'))
+const { parse } = fromPrerender('node-html-parser')
+assert.equal(parse('<main><p class="note">合成</p></main>').querySelector('main > .note').text, '合成')
+const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2">' +
+  '<style>.mark { fill: black; }</style><path class="mark" d="M0 0h2v2z"/></svg>'
+assert.match(optimize(svg, { plugins: ['inlineStyles'] }).data, /fill/)
 const pkg = JSON.parse(await readFile('package.json', 'utf8'))
 const dependencies = {}
 for (const [name, version] of Object.entries({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.overrides })) {
@@ -69,6 +78,7 @@ const actionRefs = [...workflow.matchAll(/^\s*-?\s*uses:\s+([\w/-]+)@([^\s#]+)/g
 assert.deepEqual(actionRefs.map(ref => ref.action), ['actions/checkout', 'actions/setup-node', 'actions/upload-artifact'])
 assert.ok(actionRefs.every(ref => /^[a-f0-9]{40}$/.test(ref.hash)))
 assert.match(workflow, /permissions:\s*\n\s*contents: read\s*\n\s*\nconcurrency:/)
+assert.match(workflow, /fetch-depth: 0/)
 assert.match(workflow, /persist-credentials: false/)
 assert.match(workflow, /cancel-in-progress: true/)
 assert.match(workflow, /timeout-minutes: 15/)
@@ -99,6 +109,7 @@ await writeFile('evidence/build.json', JSON.stringify({
   ids: ['A-01', 'A-02'], utc: new Date().toISOString(), baseline, checkout,
   node, npm: npmVersion, platform: process.platform, arch: process.arch,
   reproducibleFiles: Object.keys(a).length, lockRejection, actionRefs, dependencies, artifacts,
+  overrideCompatibility: ['node-html-parser: HTML selector', 'svgo: inlineStyles'],
 }, null, 2))
 console.log('A-01/A-02 evidence:', JSON.stringify({
   checkout, node, npm: npmVersion,
