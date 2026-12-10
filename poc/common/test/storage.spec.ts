@@ -190,17 +190,18 @@ const expectDraft = async (tab, id, surface) => {
   }
 }
 
-for (const id of ['poc-note', 'poc-todo']) {
+for (const [id, distinctDue] of [['poc-note', false], ['poc-todo', false], ['poc-todo', true]] as const) {
   for (const condition of ['停止判明', '期限切れ', '確認失敗'] as const) {
     for (const action of ['I erase', 'P erase', 'P remove'] as const) {
-      test('D-04 R04 ' + id + ' / ' + condition + ' / ' + action, async ({ page, context, local }, info) => {
+      test('D-04 R04 ' + id + ' / ' + condition + ' / ' + action +
+        (distinctDue ? ' / different saved due dates in I and P' : ''), async ({ page, context, local }, info) => {
         test.setTimeout(55_000)
         const individual = await context.newPage()
         for (const tab of [page, individual]) {
           await fakeClock(tab)
           await controlledPolling(tab)
         }
-        const other = await seed(page, individual, local.url, id)
+        const other = await seed(page, individual, local.url, id, distinctDue ? '2026-12-11' : undefined)
         const actor = action === 'I erase' ? individual : page
         const surface = action === 'I erase' ? 'I' : 'P'
         const target = surface + '/' + id
@@ -222,6 +223,10 @@ for (const id of ['poc-note', 'poc-todo']) {
           name: action === 'P remove' ? '配置を削除' : 'この面の保存内容を消去',
         })
         const before = await storage(actor)
+        if (distinctDue) {
+          expect(before.data['I/' + id].value).toMatchObject({ due: '2026-12-11' })
+          expect(before.data['P/' + id].value).toMatchObject({ due: '2026-12-10' })
+        }
         const reason = { 停止判明: 'stopped', 期限切れ: 'expired', 確認失敗: 'failed' }[condition]
         const assertHidden = async () => {
           for (const tab of [page, individual]) {

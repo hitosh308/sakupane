@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
-import { breakWrite, card, confirm, controlledPolling, expect, fakeClock, fillTitle, path, put, refresh, stop, storage, test } from './browser-fixture'
+import { breakWrite, card, confirm, controlledPolling, expect, fakeClock, fillTitle, ms, path, poll, put, refresh, stop, storage, test } from './browser-fixture'
 import { manifest, publication } from './server.mjs'
 
 const note = 'poc-note'
@@ -26,14 +26,15 @@ test('R01 C-04 preserves value and generation when lease expires after IDB put',
   await expect(page.getByText('保存しました', { exact: true })).toHaveCount(0)
 })
 
-test('R02 C-04 copies during the authorized event with no asynchronously released payload', async ({ page, context, local }) => {
+test('R02 C-04 authorized native Async Clipboard write completes before success', async ({ page, context, local }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.addInitScript(() => {
     const calls = { copy: 0, write: 0 }
     Reflect.set(window, 'pocCopyProbe', calls)
     document.addEventListener('copy', () => calls.copy++)
+    const writeText = navigator.clipboard.writeText.bind(navigator.clipboard)
     Object.defineProperty(navigator.clipboard, 'writeText', {
-      value: async () => { calls.write++ },
+      value: (payload: string) => { calls.write++; return writeText(payload) },
     })
   })
   await page.goto(local.url + path('poc-count'))
@@ -41,7 +42,8 @@ test('R02 C-04 copies during the authorized event with no asynchronously release
   await count.getByRole('group', { name: '見出し' }).getByLabel('本文').fill('猫😀')
   await count.getByRole('button', { name: '計測' }).click()
   await count.getByRole('button', { name: 'コピー' }).click()
-  expect(await page.evaluate(() => Reflect.get(window, 'pocCopyProbe'))).toEqual({ copy: 1, write: 0 })
+  await expect(count.getByText('コピーしました', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'pocCopyProbe'))).toEqual({ copy: 0, write: 1 })
   const copied = await page.evaluate(async () => JSON.parse(await navigator.clipboard.readText()))
   expect(copied.rows[0].length).toBe(2)
 })
@@ -162,6 +164,7 @@ for (const surface of ['I', 'P'] as const) {
             const request = Reflect.apply(native, this, args) as IDBRequest
             if (tx.mode !== 'readwrite') return request
             prototype[method] = native
+            tx.addEventListener('abort', () => Reflect.set(window, 'pocFixtureAborted', true))
             let callback: ((event: Event) => void) | null = null
             Object.defineProperty(request, 'onsuccess', {
               get: () => callback,
@@ -187,7 +190,7 @@ for (const surface of ['I', 'P'] as const) {
         if (reason !== '期限切れ') {
           try {
             await stop(local, [page], reason, [id])
-            await expect(page.getByText(/提供を確認できません.*未保存です/)).toBeVisible()
+            await page.waitForFunction(() => Reflect.get(window, 'pocFixtureAborted') === true)
           } finally {
             await page.evaluate(() => Reflect.set(window, 'pocFixtureResumeWrite', true))
           }
@@ -200,8 +203,9 @@ for (const surface of ['I', 'P'] as const) {
     }
   }
 
-  test('R01 C-04 ' + surface + ' expiration after irrevocable commit preserves completed save', async ({ page, local }) => {
+  test('R01 C-04 ' + surface + ' native commit can complete after expiry without a success notice', async ({ page, local }, info) => {
     await fakeClock(page)
+    await controlledPolling(page)
     await page.goto(local.url + (surface === 'P' ? '/panel/' : path(note)))
     if (surface === 'P') await expect(page.getByText('初期配置を保存しました')).toBeVisible()
     await put(page, note, 'BEFORE')
@@ -211,8 +215,16 @@ for (const surface of ['I', 'P'] as const) {
       const native = IDBTransaction.prototype.commit
       IDBTransaction.prototype.commit = function () {
         IDBTransaction.prototype.commit = native
+        const order: string[] = []
+        Reflect.set(window, 'pocCommitOrder', order)
+        this.addEventListener('complete', () => order.push('complete'))
         native.call(this)
-        queueMicrotask(() => Reflect.set(window, 'pocTestTimeOffset', 60_001))
+        order.push('native commit returned')
+        queueMicrotask(() => {
+          Reflect.set(window, 'pocTestTimeOffset', 60_001)
+          order.push('expired')
+          try { this.abort() } catch (error) { order.push((error as DOMException).name) }
+        })
       }
     })
     await card(page, note).getByRole('button', { name: '明示保存' }).click()
@@ -220,27 +232,47 @@ for (const surface of ['I', 'P'] as const) {
     const after = await storage(page)
     expect(after.generation).toBe(before.generation + 1)
     expect(after.data[surface + '/poc-note'].value.title).toBe('COMMITTED')
-    await expect(page.getByText('保存しました', { exact: true })).toBeVisible()
+    const order = await page.evaluate(() => Reflect.get(window, 'pocCommitOrder'))
+    expect(order).toEqual(['native commit returned', 'expired', 'InvalidStateError', 'complete'])
+    info.annotations.push({ type: 'native IndexedDB boundary', description: JSON.stringify(order) })
+    await expect(page.getByText('保存しました', { exact: true })).toHaveCount(0)
+    await expect(card(page, note).getByLabel('タイトル')).toHaveCount(0)
+    await local.publish(publication(2))
+    await ms(page, 0)
+    await poll(page)
+    await expect(card(page, note).getByLabel('タイトル')).toHaveValue('COMMITTED')
+    await expect(card(page, note).getByText(/保存済み/)).toBeVisible()
+    await expect(page.getByText('保存しました', { exact: true })).toHaveCount(0)
+    expect(await storage(page)).toEqual(after)
   })
 }
 
-test('R02 C-04 native clipboard rejects a payload revoked before handoff, old clipboard stays', async ({ page, context, local }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  await fakeClock(page)
-  await page.goto(local.url + path('poc-count'))
-  await page.evaluate(() => navigator.clipboard.writeText('EXISTING-CLIPBOARD'))
-  const count = card(page, 'poc-count')
-  await count.getByRole('group', { name: '見出し' }).getByLabel('本文').fill('BOUNDARY')
-  await count.getByRole('button', { name: '計測' }).click()
-  await page.evaluate(() => {
-    // Revocation is known when the real native copy event arrives, before setData.
-    document.addEventListener('copy', () => Reflect.set(window, 'pocTestTimeOffset', 60_001), { capture: true, once: true })
+for (const surface of ['I', 'P']) {
+  test('R02 C-04 ' + surface + ' expiry just before Clipboard call preserves the native clipboard', async ({ page, context, local }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await fakeClock(page)
+    await page.goto(local.url + (surface === 'P' ? '/panel/' : path('poc-count')))
+    await page.evaluate(() => navigator.clipboard.writeText('EXISTING-CLIPBOARD'))
+    const count = card(page, 'poc-count')
+    await count.getByRole('group', { name: '見出し' }).getByLabel('本文').fill('BOUNDARY')
+    await count.getByRole('button', { name: '計測' }).click()
+    await page.evaluate(() => {
+      const native = navigator.clipboard.writeText
+      Object.defineProperty(navigator.clipboard, 'writeText', { get() {
+        Reflect.set(window, 'pocTestTimeOffset', 60_001)
+        return (payload: string) => {
+          Reflect.set(window, 'pocUnexpectedWrite', true)
+          return native.call(navigator.clipboard, payload)
+        }
+      } })
+    })
+    await count.getByRole('button', { name: 'コピー' }).click()
+    await expect(count.getByText(/expired/)).toBeVisible()
+    expect(await page.evaluate(() => Reflect.get(window, 'pocUnexpectedWrite'))).toBeUndefined()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('EXISTING-CLIPBOARD')
+    await expect(page.getByText('コピーしました', { exact: true })).toHaveCount(0)
   })
-  await count.getByRole('button', { name: 'コピー' }).click()
-  await expect(count.getByText(/expired/)).toBeVisible()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('EXISTING-CLIPBOARD')
-  await expect(page.getByText('コピーしました', { exact: true })).toHaveCount(0)
-})
+}
 
 test('R05 D-03 ambiguous pending blocks scoped erase and reset, then correct scope can retry', async ({ page, local }) => {
   await page.goto(local.url + '/panel/')

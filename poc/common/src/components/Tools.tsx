@@ -6,7 +6,7 @@ import type { Saved, Todo } from '../lib/storage'
 type Allowed = () => boolean
 const message = (error: unknown) => error instanceof Error ? error.message : '処理失敗'
 
-export function Counter({ allowed }: { allowed: Allowed }) {
+export function Counter({ allowed, copyPending }: { allowed: Allowed; copyPending: { current: boolean } }) {
   const [entries, setEntries] = useState<Entry[]>([
     { label: '見出し', text: '', limit: '' }, { label: '説明', text: '', limit: '' },
   ])
@@ -14,15 +14,20 @@ export function Counter({ allowed }: { allowed: Allowed }) {
   const [linebreaks, setLinebreaks] = useState(true)
   const [automatic, setAutomatic] = useState(false)
   const [result, setResult] = useState<ReturnType<typeof measure>>()
+  const currentResult = useRef<typeof result>()
   const [status, setStatus] = useState('')
   const [invalid, setInvalid] = useState<CountError>()
   const errorId = useId()
-  function calculate(next = entries, byteUnit = bytes, withLines = linebreaks) {
-    setResult(undefined)
+  function showResult(next?: ReturnType<typeof measure>) {
+    currentResult.current = next
+    setResult(next)
     setStatus('')
+  }
+  function calculate(next = entries, byteUnit = bytes, withLines = linebreaks) {
+    showResult()
     setInvalid(undefined)
     if (!allowed()) return
-    try { setResult(measure(next, byteUnit, withLines)) } catch (error) {
+    try { showResult(measure(next, byteUnit, withLines)) } catch (error) {
       if (error instanceof CountError) setInvalid(error)
       setStatus(message(error))
     }
@@ -31,10 +36,29 @@ export function Counter({ allowed }: { allowed: Allowed }) {
     if (!allowed()) return
     const next = entries.map((entry, i) => i === index ? { ...entry, [field]: value } : entry)
     setEntries(next)
-    setResult(undefined)
-    setStatus('')
+    showResult()
     setInvalid(undefined)
     if (automatic) calculate(next)
+  }
+  async function copy() {
+    if (!result || copyPending.current || currentResult.current !== result || !allowed()) return
+    const isCurrent = () => currentResult.current === result && allowed()
+    copyPending.current = true
+    setStatus('')
+    try {
+      const clipboard = navigator.clipboard
+      const writeText = clipboard?.writeText
+      if (!writeText) throw new Error('clipboard unavailable')
+      const payload = JSON.stringify(result)
+      if (!isCurrent()) return
+      // The permission check and native call share the user's activation and the same task.
+      await writeText.call(clipboard, payload)
+      if (isCurrent()) setStatus('コピーしました')
+    } catch {
+      if (isCurrent()) setStatus('コピーできません')
+    } finally {
+      copyPending.current = false
+    }
   }
   return <div>
     {entries.map((entry, i) => <fieldset key={entry.label}>
@@ -64,14 +88,14 @@ export function Counter({ allowed }: { allowed: Allowed }) {
       const next = e.currentTarget.value === 'bytes'
       setBytes(next)
       if (automatic) calculate(entries, next)
-      else setResult(undefined)
+      else showResult()
     }}><option value="scalar">Unicode スカラー</option><option value="bytes">UTF-8</option></select></label>
     <label><input type="checkbox" checked={linebreaks} onChange={e => {
       if (!allowed()) return
       const next = e.currentTarget.checked
       setLinebreaks(next)
       if (automatic) calculate(entries, bytes, next)
-      else setResult(undefined)
+      else showResult()
     }} />改行を数える</label>
     <label><input type="checkbox" checked={automatic} onChange={e => {
       if (!allowed()) return
@@ -79,26 +103,7 @@ export function Counter({ allowed }: { allowed: Allowed }) {
       if (e.currentTarget.checked) calculate()
     }} />自動計算</label>
     <div class="actions"><button onClick={() => calculate()}>計測</button>
-    <button disabled={!result} onClick={() => {
-      if (!result || !allowed()) return
-      let committed = false
-      const copy = (event: ClipboardEvent) => {
-        event.preventDefault()
-        if (!allowed() || !event.clipboardData) return
-        event.clipboardData.setData('text/plain', JSON.stringify(result))
-        committed = true
-      }
-      // Supply the payload during the native copy event. No deferred write survives revocation.
-      document.addEventListener('copy', copy, { once: true })
-      try {
-        if (document.execCommand('copy') && committed) setStatus('コピーしました')
-        else if (allowed()) setStatus('コピーできません')
-      } catch {
-        if (allowed()) setStatus('コピーできません')
-      } finally {
-        document.removeEventListener('copy', copy)
-      }
-    }}>コピー</button></div>
+    <button disabled={!result} onClick={() => void copy()}>コピー</button></div>
     {result && <div aria-live="polite">
       <ol>{result.rows.map(row => <li key={row.label}>{row.label} {row.length} / 残り {row.remaining ?? '—'} / 超過 {row.excess}</li>)}</ol>
       <p>超過欄 {result.exceeded.join('、') || 'なし'}</p>
@@ -183,14 +188,18 @@ export function BlobTool({ allowed, busy }: { allowed: Allowed; busy: (running: 
       <p>出力 SHA-256 <code>{result.outputHash}</code></p>
       <a href="#poc-blob" onClick={e => {
         e.preventDefault()
-        if (!allowed() || currentResult.current !== result) return
-        release()
-        const download = document.createElement('a')
-        outputUrl.current = URL.createObjectURL(new Blob([result.output], { type: 'text/plain' }))
-        download.href = outputUrl.current
-        download.download = 'poc-result.txt'
-        if (allowed() && currentResult.current === result) download.click()
-        releaseTimer.current = setTimeout(release, 0)
+        if (outputUrl.current || !allowed() || currentResult.current !== result) return
+        try {
+          const download = document.createElement('a')
+          outputUrl.current = URL.createObjectURL(new Blob([result.output], { type: 'text/plain' }))
+          download.href = outputUrl.current
+          download.download = 'poc-result.txt'
+          if (allowed() && currentResult.current === result) download.click()
+        } catch {
+          if (allowed() && currentResult.current === result) setError('結果を取得できません')
+        } finally {
+          if (outputUrl.current) releaseTimer.current = setTimeout(release, 0)
+        }
       }}>結果の取得</a>
     </div>}
   </div>

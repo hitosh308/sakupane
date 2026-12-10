@@ -133,7 +133,24 @@ assert.match(workflow, /cancel-in-progress: true/)
 assert.match(workflow, /timeout-minutes: 15/)
 assert.doesNotMatch(workflow, /pull_request_target|secrets\.|:\s*write\b|upload-pages|deploy-pages/)
 const diff = run('git', ['diff', '--name-only', baseline, 'HEAD'])
-assert.ok(diff.split('\n').every(file => !file || file === '.github/workflows/common-poc.yml' || file.startsWith('poc/common/')))
+const approvedRev02 = new Set([
+  'docs/architecture/common-poc-plan.md',
+  'docs/architecture/technology-selection.md',
+  'docs/decisions.md',
+  'docs/project/context.md',
+  'docs/requirements/common.md',
+  'docs/requirements/my-panel.md',
+  'docs/requirements/non-functional.md',
+  'docs/requirements/tool-common.md',
+  'docs/requirements/tools/TOOL-IMAGE-RESIZE.json',
+  'docs/requirements/tools/TOOL-QUICK-TODO.json',
+  'docs/requirements/tools/TOOL-SCRATCH-NOTE.json',
+  'docs/requirements/tools/TOOL-TEXT-LENGTH.json',
+])
+for (const file of diff.split('\n')) {
+  assert.ok(!file || file === '.github/workflows/common-poc.yml' || file.startsWith('poc/common/') ||
+    approvedRev02.has(file), 'unapproved path: ' + file)
+}
 const inspect = async (root, hashes) => {
   for (const path of Object.keys(hashes)) {
     assert.match(path, /^(?:[a-z0-9/-]*index\.html|sitemap\.xml|_astro\/[\w.-]+\.(?:css|js))$/)

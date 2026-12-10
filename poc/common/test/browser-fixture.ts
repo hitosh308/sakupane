@@ -89,18 +89,18 @@ export async function fillTitle(page: Page, id: string, title: string) {
   await card(page, id).getByLabel('タイトル').fill(title)
 }
 
-export async function put(page: Page, id: string, title: string) {
+export async function put(page: Page, id: string, title: string, due = '2026-12-10') {
   await fillTitle(page, id, title)
   if (id === 'poc-note') await card(page, id).getByLabel('本文').fill(title + ' body')
   else {
     await card(page, id).getByLabel('完了').check()
-    await card(page, id).getByLabel('期限').fill('2026-12-10')
+    await card(page, id).getByLabel('期限').fill(due)
   }
   await card(page, id).getByRole('button', { name: '明示保存' }).click()
   await expect(page.getByText('保存しました', { exact: true })).toBeVisible()
 }
 
-export async function seed(p: Page, i: Page, url: string, id = 'poc-note') {
+export async function seed(p: Page, i: Page, url: string, id = 'poc-note', individualDue?: string) {
   const other = id === 'poc-note' ? 'poc-todo' : 'poc-note'
   await p.goto(url + '/panel/')
   await expect(p.getByText('初期配置を保存しました')).toBeVisible()
@@ -109,7 +109,7 @@ export async function seed(p: Page, i: Page, url: string, id = 'poc-note') {
   await put(p, id, 'TARGET-P')
   await put(p, other, 'OTHER-O')
   await i.goto(url + path(id))
-  await put(i, id, 'TARGET-I')
+  await put(i, id, 'TARGET-I', individualDue)
   await p.reload()
   await expect(card(p, id).getByLabel('タイトル')).toHaveValue('TARGET-P')
   return other

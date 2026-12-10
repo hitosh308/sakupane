@@ -40,15 +40,23 @@ export function fields(id: string, entry: Saved): Saved {
 }
 
 // Pending entries are keys only. A null slot cannot name either surface.
+function knownKey(key: unknown): key is string {
+  if (typeof key !== 'string') return false
+  const parts = key.split('/')
+  return parts.length === 2 && (parts[0] === 'I' || parts[0] === 'P') && persistent(parts[1])
+}
+
 export const pendingKeys = (state: Snapshot): string[] =>
-  Array.isArray(state.pending) ? state.pending.filter(key => typeof key === 'string') : []
+  Array.isArray(state.pending) ? state.pending.filter(knownKey) : []
 
 export function pendingHealth(state: Snapshot) {
-  if (!Array.isArray(state.pending) || state.pending.some(key => key !== null && typeof key !== 'string')) return 'unknown'
+  if (Object.keys(state.data).some(key => !knownKey(key)) || !Array.isArray(state.pending) ||
+      state.pending.some(key => key !== null && !knownKey(key))) return 'unknown'
   return state.pending.includes(null) ? 'recoverable' : 'ok'
 }
 
-export const unknownPending = '残存範囲を特定できません。障害が解消してから再読込し、対象の消去を再試行してください。全体初期化でも消去しません'
+export const unknownPending = '残存範囲を特定できません。障害が解消してから再読込し、対象の消去を再試行してください。' +
+  '解消できない場合、ブラウザ設定でサイトデータを削除すると、このサイトの他の保存内容や配置も失われます。'
 
 export function savedValue(state: Snapshot, surface: Surface, id: string) {
   const key = keyFor(surface, id)
@@ -79,6 +87,7 @@ interface WritePermit { check: () => boolean; signal: AbortSignal }
 export async function write(generation: number, change: (state: Snapshot) => void, permit?: WritePermit) {
   return transact('readwrite', (state) => {
     if (state.generation !== generation) throw new Error('別タブで変更済みです。再読込すると未保存入力は失われます')
+    if (pendingHealth(state) === 'unknown') throw new Error(unknownPending)
     change(state)
     state.generation++
   }, permit)
@@ -96,21 +105,34 @@ async function transact(mode: IDBTransactionMode, change?: (state: Snapshot) => 
     return await new Promise<Snapshot>((resolve, reject) => {
       const tx = db.transaction('local', mode)
       const store = tx.objectStore('local')
-      const request = store.get('snapshot')
       let state: Snapshot
       let error: unknown
       let aborting = false
       const abort = (cause: unknown) => {
         if (aborting) return
         aborting = true
-        error = cause
-        tx.abort()
+        try {
+          tx.abort()
+          error = cause
+        } catch (failure) {
+          // An external abort may have finished the transaction before this handler.
+          // Its abort or complete event still determines the result.
+          if (!(failure instanceof DOMException) || failure.name !== 'InvalidStateError') throw failure
+        }
       }
       const revoke = () => abort(denied())
       permit?.signal.addEventListener('abort', revoke, { once: true })
       const detach = () => permit?.signal.removeEventListener('abort', revoke)
       tx.oncomplete = () => { detach(); resolve(state) }
       tx.onabort = () => { detach(); reject(error ?? tx.error ?? new Error('保存処理が中断されました')) }
+      let request: IDBRequest
+      try {
+        check()
+        request = store.get('snapshot')
+      } catch (cause) {
+        abort(cause)
+        return
+      }
       request.onsuccess = () => {
         try {
           check()

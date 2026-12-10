@@ -13,6 +13,7 @@ export function App({ version, page, id }: Props) {
   const gate = useRef<PublicationGate>()
   const epochs = useRef(new Map<string, number>())
   const pendingWrite = useRef<{ tool: string; controller: AbortController }>()
+  const copyPending = useRef(false)
   const drafts = useRef(new Map<string, Saved>())
   const permissions = useRef(new Map<string, boolean>())
   gate.current ??= new PublicationGate(version, () => {
@@ -32,7 +33,7 @@ export function App({ version, page, id }: Props) {
   const [snapshot, setSnapshot] = useState(empty)
   const [loaded, setLoaded] = useState(false)
   const [storageError, setStorageError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{ text: string; permitted?: () => boolean }>()
   const [edit, setEdit] = useState(false)
   const [expanded, setExpanded] = useState<string>()
   const [running, setRunning] = useState(false)
@@ -48,7 +49,7 @@ export function App({ version, page, id }: Props) {
   const confirmation = useRef<HTMLButtonElement>(null)
   const editControl = useRef<HTMLButtonElement>(null)
   const retryControl = useRef<HTMLButtonElement>(null)
-  const [returnFocus, setReturnFocus] = useState<{ id?: string; retry?: boolean; opener?: boolean }>()
+  const [returnFocus, setReturnFocus] = useState<{ id?: string; retry?: boolean }>()
   const surface: Surface = page === 'panel' ? 'P' : 'I'
 
   useEffect(() => {
@@ -72,8 +73,7 @@ export function App({ version, page, id }: Props) {
   useEffect(() => {
     if (!returnFocus) return
     const target = returnFocus.retry ? retryControl.current
-      : returnFocus.id ? document.getElementById(returnFocus.id)
-      : returnFocus.opener && previousFocus.current?.isConnected ? previousFocus.current : editControl.current
+      : returnFocus.id ? document.getElementById(returnFocus.id) : editControl.current
     const focusTarget = target ?? editControl.current
     focusTarget?.focus()
   }, [returnFocus])
@@ -89,7 +89,7 @@ export function App({ version, page, id }: Props) {
     removal?: Removal, permission?: { tool: string; check: () => boolean }) {
     if (writing.current || !loaded || (permission && !permission.check())) return
     writing.current = true
-    setNotice('')
+    setNotice(undefined)
     const controller = permission && new AbortController()
     if (permission && controller) pendingWrite.current = { tool: permission.tool, controller }
     try {
@@ -97,12 +97,16 @@ export function App({ version, page, id }: Props) {
         permission && controller ? { check: permission.check, signal: controller.signal } : undefined)
       setSnapshot(next)
       if (removal) setFailed(undefined)
-      setNotice(success)
+      // Keep the actual completed snapshot even if this operation's permit was revoked.
+      if (!permission || permission.check()) setNotice({ text: success, permitted: permission?.check })
       return true
     } catch (error) {
       if (removal) setFailed(removal)
-      setNotice((error instanceof Error ? error.message : '保存処理に失敗しました') +
-        (removal ? '。対象の保存内容が残っている可能性があります（残存不明）。' : '。未保存です。'))
+      if (!permission || permission.check()) {
+        const cause = error instanceof Error ? error.message : '保存処理に失敗しました'
+        const result = removal ? '対象の保存内容が残っている可能性があります（残存不明）。' : '未保存です。'
+        setNotice({ text: cause + (cause.endsWith('。') ? '' : '。') + result, permitted: permission?.check })
+      }
       return false
     } finally {
       pendingWrite.current = undefined
@@ -111,7 +115,8 @@ export function App({ version, page, id }: Props) {
   }
 
   useEffect(() => {
-    if (!loaded || !canVerify || snapshot.layout !== null || storageError || page !== 'panel') return
+    if (!loaded || !canVerify || snapshot.layout !== null || storageError || page !== 'panel' ||
+        pendingHealth(snapshot) === 'unknown') return
     void change(state => { state.layout = { version: 1, items: initial() } }, '初期配置を保存しました')
   }, [loaded, render, snapshot.layout])
 
@@ -126,11 +131,11 @@ export function App({ version, page, id }: Props) {
   function add(tool: Tool) {
     if (!allowed(tool.id) || !panelTool(tool) || !valid) return
     if (items.some(item => item.id === tool.id)) {
-      setNotice('配置済みです')
+      setNotice({ text: '配置済みです' })
       if (page === 'panel') document.getElementById(tool.id)?.focus()
       return
     }
-    if (items.length >= 30) { setNotice('最大30件です'); return }
+    if (items.length >= 30) { setNotice({ text: '最大30件です' }); return }
     setItems([...items, { id: tool.id, size: 1 }], tool.id)
   }
 
@@ -192,7 +197,8 @@ export function App({ version, page, id }: Props) {
         for (const tool of tools) clears.current.set(tool.id, (clears.current.get(tool.id) ?? 0) + 1)
         setExpanded(undefined)
       }
-      setReturnFocus(removal.action === 'remove' ? { id: nextFocus } : { opener: true })
+      setReturnFocus({ id: removal.action === 'remove' ? nextFocus
+        : removal.action === 'erase' ? 'erase-' + removal.id : 'panel-reset' })
     } else {
       setReturnFocus({ retry: true })
     }
@@ -206,7 +212,7 @@ export function App({ version, page, id }: Props) {
     const permit = () => allowed(tool.id) && (epochs.current.get(tool.id) ?? 0) === epoch &&
       (clears.current.get(tool.id) ?? 0) === clearEpoch
     let content
-    if (enabled && tool.kind === 'count') content = <Counter key={key} allowed={permit} />
+    if (enabled && tool.kind === 'count') content = <Counter key={key} allowed={permit} copyPending={copyPending} />
     if (enabled && tool.kind === 'blob') content = <BlobTool key={key} allowed={permit} busy={busyWithBlob} />
     if (enabled && persistent(tool.id) && loaded) {
       try {
@@ -255,7 +261,8 @@ export function App({ version, page, id }: Props) {
       {item && tool.kind !== 'dummy' && enabled && <button disabled={running} aria-expanded={large}
         onClick={() => { if (!busy.current && allowed(tool.id)) setExpanded(large ? undefined : tool.id) }}>
         {large ? '元の配置に戻る' : '拡大'}</button>}
-      {persistent(tool.id) && <button disabled={!loaded} onClick={() => ask({ action: 'erase', id: tool.id })}>この面の保存内容を消去</button>}
+      {persistent(tool.id) && <button id={'erase-' + tool.id} disabled={!loaded}
+        onClick={() => ask({ action: 'erase', id: tool.id })}>この面の保存内容を消去</button>}
       {page === 'tool' && enabled && panelTool(tool) && <button onClick={() => add(tool)}>マイパネルに追加</button>}
     </section>
   }
@@ -269,7 +276,7 @@ export function App({ version, page, id }: Props) {
       <p>配置はこのブラウザ内に保存されます。同期されず、ブラウザデータの消去で失われます。</p>
       <div class="actions">
         <button ref={editControl} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? '編集を終了' : '配置を編集'}</button>
-        <button disabled={running || !loaded} onClick={() => ask({ action: 'reset' })}>パネルを初期化</button>
+        <button id="panel-reset" disabled={running || !loaded} onClick={() => ask({ action: 'reset' })}>パネルを初期化</button>
       </div>
       {running && <p role="status">処理中は配置変更・拡大切替・初期化を制限します。</p>}
       {!valid && <p role="alert">配置の保存形式が不明です。明示初期化できます。</p>}
@@ -297,7 +304,8 @@ export function App({ version, page, id }: Props) {
     {storageError && <p role="alert">{storageError}</p>}
     {pendingHealth(snapshot) === 'unknown' && <p role="alert">{unknownPending}</p>}
     {pendingHealth(snapshot) === 'recoverable' && <p role="status">残存情報に空の項目があります。対象を指定した消去は可能です。</p>}
-    <p role="status">{notice}{notice === '配置済みです' && page !== 'panel' && <a href="/panel/">マイパネルへ</a>}</p>
+    <p role="status">{(!notice?.permitted || notice.permitted()) && notice?.text}
+      {notice?.text === '配置済みです' && page !== 'panel' && <a href="/panel/">マイパネルへ</a>}</p>
     {failed && <button ref={retryControl} onClick={() => ask(failed)}>消去を再試行</button>}
     {confirm && <section class="confirmation" role="alertdialog" aria-label="消去の確認">
       <p>{confirm.action === 'reset' ? 'パネルの配置と保存内容' : '対象の保存内容と未保存入力'}を消去します。</p>

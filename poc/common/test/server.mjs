@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
@@ -65,34 +65,52 @@ async function verifyProjection(candidate, files, state) {
   const clearable = ['poc-note', 'poc-todo']
   const toolFiles = [...toolPaths, ...clearable.map(id => '/tools/' + id + '/').filter(path => !registered.has(path))]
     .map(path => path.slice(1) + 'index.html')
-  if (!equalSet(Object.keys(files).filter(path => path.startsWith('tools/')), toolFiles)) rejected('tool routes')
+  const eraseFiles = clearable.map(id => 'erase/' + id + '/index.html')
+  if (!equalSet(Object.keys(files).filter(path => path.endsWith('.html')),
+    ['index.html', 'catalog/index.html', 'panel/index.html', ...toolFiles, ...eraseFiles])) rejected('HTML routes')
   const catalog = await html('catalog/index.html')
-  const links = catalog.querySelectorAll('noscript a').map(a => a.getAttribute('href'))
-  if (!equalSet(links, toolPaths)) rejected('catalog')
+  const sources = document => document.querySelectorAll('script').map(script => script.getAttribute('src'))
+  const mountScripts = sources(catalog)
+  const links = (document, selector) => document.querySelectorAll(selector).map(a => a.getAttribute('href'))
+  const assetExists = (url, type) => typeof url === 'string' && url.startsWith('/_astro/') &&
+    extname(url) === type && Object.hasOwn(files, url.slice(1))
+  function verifyPage(document, path, { page, id, canonical, mainLinks }) {
+    const canonicals = document.querySelectorAll('link[rel="canonical"]').map(link => link.getAttribute('href'))
+    const mounts = document.querySelectorAll('[data-poc-app]')
+    const mount = mounts[0]
+    const styles = document.querySelectorAll('link[rel="stylesheet"]').map(link => link.getAttribute('href'))
+    if (document.querySelector('body')?.getAttribute('data-version') !== version ||
+      !equalSet(canonicals, canonical ? [site + path] : []) || hasNoIndex(document) === canonical ||
+      !equalSet(links(document, 'nav a'), ['/', '/catalog/', '/panel/']) ||
+      !equalSet(links(document, 'main a'), mainLinks) ||
+      !styles.length || !styles.every(url => assetExists(url, '.css')) ||
+      !equalSet(sources(document), page ? mountScripts : []) ||
+      (page ? mounts.length !== 1 || mount.getAttribute('data-page') !== page ||
+        mount.getAttribute('data-id') !== id || mount.getAttribute('data-version') !== version
+        : mounts.length !== 0)) rejected('HTML ' + path)
+  }
+  if (mountScripts.length !== 1 || !mountScripts.every(url => assetExists(url, '.js'))) rejected('app asset')
+  verifyPage(root, '/', { canonical: true, mainLinks: ['/catalog/', '/panel/'] })
+  verifyPage(catalog, '/catalog/', { page: 'catalog', canonical: true, mainLinks: toolPaths })
+  if (!equalSet(links(catalog, 'noscript a'), toolPaths)) rejected('catalog')
+  verifyPage(await html('panel/index.html'), '/panel/', { page: 'panel', canonical: false, mainLinks: [] })
   const sitemap = await html('sitemap.xml')
   if (!equalSet(sitemap.querySelectorAll('url > loc').map(loc => loc.text),
     ['/', '/catalog/', ...toolPaths].map(path => site + path))) rejected('sitemap')
   for (const file of toolFiles) {
     const document = await html(file)
     const path = '/' + file.slice(0, -'index.html'.length)
-    const canonical = document.querySelector('link[rel="canonical"]')
     if (registered.has(path)) {
-      if (canonical?.getAttribute('href') !== site + path || hasNoIndex(document) ||
-          !document.querySelector('[data-poc-app]')) rejected('public HTML')
+      verifyPage(document, path, { page: 'tool', id: path.split('/')[2], canonical: true, mainLinks: [] })
     } else {
-      const erase = path.replace('/tools/', '/erase/')
-      const link = document.querySelectorAll('a').some(a => a.getAttribute('href') === erase)
-      if (canonical || !hasNoIndex(document) || document.querySelector('[data-poc-app]') || !link) {
-        rejected('stopped HTML')
-      }
+      verifyPage(document, path, { canonical: false, mainLinks: [path.replace('/tools/', '/erase/')] })
     }
   }
   for (const id of clearable) {
     const document = await html('erase/' + id + '/index.html')
-    if (!hasNoIndex(document) || document.querySelector('link[rel="canonical"]') ||
-        document.querySelector('[data-poc-app]')?.getAttribute('data-page') !== 'erase') {
-      rejected('erase HTML')
-    }
+    const tool = '/tools/' + id + '/'
+    verifyPage(document, '/erase/' + id + '/', { page: 'erase', id, canonical: false,
+      mainLinks: registered.has(tool) ? [tool] : [] })
   }
 }
 
@@ -111,11 +129,29 @@ export async function sandbox(dist) {
   await cp(dist, live, { recursive: true })
   let active = { directory: live, files: await manifest(live) }
   let respondState
+  let mutations = Promise.resolve()
 
-  async function publish(value, { interrupt = false } = {}) {
-    const temp = join(fixtures, 'publication.next.json')
-    await writeFile(temp, typeof value === 'string' ? value : JSON.stringify(value))
-    if (!interrupt) await rename(temp, state)
+  function serialize(operation) {
+    const result = mutations.then(operation)
+    mutations = result.catch(() => {})
+    return result
+  }
+
+  async function stageState(value, apply) {
+    const temp = join(fixtures, 'publication-' + randomUUID() + '.json')
+    try {
+      await writeFile(temp, typeof value === 'string' ? value : JSON.stringify(value), { flag: 'wx' })
+      await apply(temp)
+    } finally {
+      await rm(temp, { force: true })
+    }
+  }
+
+  // Separate state-only fixture for deliberately inconsistent or faulted responses.
+  function publish(value, { interrupt = false } = {}) {
+    return serialize(() => stageState(value, async temp => {
+      if (!interrupt) await rename(temp, state)
+    }))
   }
 
   async function validatedSource(candidate, expected) {
@@ -135,32 +171,43 @@ export async function sandbox(dist) {
     return { directory, files }
   }
 
-  async function switchTo(candidate, expected, { interrupt = false } = {}) {
-    const source = await validatedSource(candidate, expected)
-    await writeFile(guard, 'closed')
-    const next = await stage(source, expected)
-    const current = await readFile(state)
-    await verifyProjection(next.directory, next.files, JSON.parse(current.toString()))
-    if (interrupt) return
-    if (!current.equals(readFileSync(state))) throw new Error('publication changed during switch')
-    active = next
-    writeFileSync(guard, 'open')
+  function switchTo(candidate, expected, { interrupt = false, beforeCommit } = {}) {
+    return serialize(async () => {
+      const source = await validatedSource(candidate, expected)
+      writeFileSync(guard, 'closed')
+      const next = await stage(source, expected)
+      const current = await readFile(state)
+      await verifyProjection(next.directory, next.files, JSON.parse(current.toString()))
+      await beforeCommit?.()
+      if (interrupt) return
+      if (!current.equals(readFileSync(state)) || readFileSync(guard, 'utf8') !== 'closed') {
+        throw new Error('publication changed during switch')
+      }
+      writeFileSync(guard, 'open')
+      active = next
+    })
   }
 
-  async function publishAndSwitch(value, candidate, expected) {
-    const source = await validatedSource(candidate, expected)
-    const next = await stage(source, expected)
-    const current = await readFile(state)
-    if (value.revision <= JSON.parse(current.toString()).revision) throw new Error('publication revision')
-    await verifyProjection(next.directory, next.files, value)
-    const temp = join(fixtures, 'publication.update.json')
-    await writeFile(temp, JSON.stringify(value))
-    if (!current.equals(readFileSync(state)) || readFileSync(guard, 'utf8') !== 'open') {
-      throw new Error('publication changed during update')
-    }
-    // No new request is dispatched between these two operations in this L server.
-    renameSync(temp, state)
-    active = next
+  function publishAndSwitch(value, candidate, expected, { interrupt = false, beforeCommit } = {}) {
+    const nextState = JSON.stringify(value)
+    return serialize(async () => {
+      const source = await validatedSource(candidate, expected)
+      const next = await stage(source, expected)
+      const current = await readFile(state)
+      const proposed = JSON.parse(nextState)
+      if (proposed.revision <= JSON.parse(current.toString()).revision) throw new Error('publication revision')
+      await verifyProjection(next.directory, next.files, proposed)
+      await stageState(nextState, async temp => {
+        await beforeCommit?.()
+        if (interrupt) return
+        if (!current.equals(readFileSync(state)) || readFileSync(guard, 'utf8') !== 'open') {
+          throw new Error('publication changed during update')
+        }
+        // Requests observe these operations as one switch in this L server.
+        renameSync(temp, state)
+        active = next
+      })
+    })
   }
 
   const server = createServer(async (req, res) => {
@@ -173,10 +220,10 @@ export async function sandbox(dist) {
         res.end(body)
       }
       if (req.method !== 'GET') return send(405, 'method')
-      if (await readFile(guard, 'utf8') !== 'open') return send(503, 'closed')
+      if (readFileSync(guard, 'utf8') !== 'open') return send(503, 'closed')
       if (pathname === '/publication.json') {
         // Hold a complete snapshot to model an in-flight read during rename.
-        const body = await readFile(state)
+        const body = readFileSync(state)
         if (respondState) return respondState(req, res, send, body)
         return send(200, body, { 'Content-Type': mime['.json'] })
       }
@@ -199,6 +246,7 @@ export async function sandbox(dist) {
     state: () => readFile(state),
     publish, publishAndSwitch, switchTo, setResponder: value => { respondState = value },
     close: async () => {
+      await mutations
       server.closeAllConnections()
       await new Promise(resolve => server.close(resolve))
       await rm(root, { recursive: true, force: true })
