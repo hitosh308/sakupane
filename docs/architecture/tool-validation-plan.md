@@ -1,21 +1,21 @@
-# 個別ツールの事前技術検証計画
+# 個別ツールの実装時技術検証計画
 
-[TEC-007（#39）](https://github.com/hitosh308/sakupane/issues/39) のオーナー承認 TEC007-J01/J02（2026-12-11、[DEC-044/045](../decisions.md)）。計画基準は main `ec3ee9a69dca28dd29bb9b5ef0dae566a667078a`、tree `8a6f3317497041fd37effe5b182c23b76c8bac2c`。承認時点で50項目は未実施、39質問は未解消。個別実証の着手、実装採否、公開は各工程で承認する。
+[TEC-007（#39）](https://github.com/hitosh308/sakupane/issues/39) のTEC007-J01/J02（DEC-044/045）は6群の検証条件と証跡共用を定めた。[DSG-001（#47）](https://github.com/hitosh308/sakupane/issues/47) のDSG001-J01（DEC-046）により独立した個別PoCを終了し、[基本設計・実装計画](product-design.md)に従って本実装と技術検証・通常受入を同じIssue／PRで扱う。#40〜45はopenの参照・判定追跡先として既存のチェックと証跡を維持する。検証専用Issueや別台帳は追加しない。
 
 [カタログ](../../catalog/mvp-tools.json) の30候補（通常13、条件付き17）と未選定271件（将来260、保留11）を維持する。承認済みの共通・横断35要件と104受入条件、個別30仕様・94規則・78エラー・170試験定義（正常31、境界55、異常84）、計274条件・定義を適用する。
 
 ## 実行単位と優先順位
 
-| グループ・実行Issue | 優先 | ツール／検証ID | 方式・順序 |
+| グループ・参照Issue | 優先 | ツール／検証ID／質問 | 方式・順序 |
 |---|---:|---:|---|
-| G01 JSON・Base64・差分・税計算 [#40](https://github.com/hitosh308/sakupane/issues/40) | 1 | 4／9 | 標準API・字句走査・BigIntを優先。JSONの字面保持と非送信から着手し、Base64・差分は境界と中断の観測手順を共用。税は独立した十進正答で並行可 |
-| G02 常設型 [#41](https://github.com/hitosh308/sakupane/issues/41) | 1 | 3／9 | IndexedDBを優先。メモ・月間カレンダーを先行し、保存・消去・競合の手順をToDoにも適用 |
-| G03 PDF [#42](https://github.com/hitosh308/sakupane/issues/42) | 1 | 2／6 | pdf-libを候補とし、必要時にqpdf WASMを比較。結合の重大拒否を確認して分割へ展開。安全性と構造保持は別観測 |
-| G04 画像 [#43](https://github.com/hitosh308/sakupane/issues/43) | 2 | 3／9 | ブラウザデコードとCanvas／OffscreenCanvasを優先。向き・透過・色・破損・展開量の試料を共用し、操作ごとに判定 |
-| G05 CSV/Excel [#44](https://github.com/hitosh308/sakupane/issues/44) | 2 | 3／9 | 標準APIを優先し、必要時に公式配布候補を比較。CSVの文字・型保持と危険な出力の拒否を先行し、成立後に性能・対応範囲とXLSX双方向を確認 |
-| G06 日付・暦 [#45](https://github.com/hitosh308/sakupane/issues/45) | 2 | 2／8 | 標準APIと版付き公的データを優先。配布条件・更新運用を先行調査し、月末・年越し・うるう日の試料をG02と共用 |
+| G01 JSON・Base64・差分・税計算 [#40](https://github.com/hitosh308/sakupane/issues/40) | 1 | 4／9／7 | 標準API・字句走査・BigIntを優先。JSONの字面保持と非送信から着手し、Base64・差分は境界と中断の観測手順を共用。税は独立した十進正答で並行可 |
+| G02 常設型 [#41](https://github.com/hitosh308/sakupane/issues/41) | 1 | 3／9／5 | IndexedDBを優先。メモ・月間カレンダーを先行し、保存・消去・競合の手順をToDoにも適用 |
+| G03 PDF [#42](https://github.com/hitosh308/sakupane/issues/42) | 1 | 2／6／6 | pdf-libを候補とし、必要時にqpdf WASMを比較。結合の重大拒否を確認して分割へ展開。安全性と構造保持は別観測 |
+| G04 画像 [#43](https://github.com/hitosh308/sakupane/issues/43) | 2 | 3／9／8 | ブラウザデコードとCanvas／OffscreenCanvasを優先。向き・透過・色・破損・展開量の試料を共用し、操作ごとに判定 |
+| G05 CSV/Excel [#44](https://github.com/hitosh308/sakupane/issues/44) | 2 | 3／9／7 | 標準APIを優先し、必要時に公式配布候補を比較。CSVの文字・型保持と危険な出力の拒否を先行し、成立後に性能・対応範囲とXLSX双方向を確認 |
+| G06 日付・暦 [#45](https://github.com/hitosh308/sakupane/issues/45) | 2 | 2／8／4 | 標準APIと版付き公的データを優先。配布条件・更新運用を先行調査し、月末・年越し・うるう日の試料をG02と共用 |
 
-机上調査は全領域で先行できる。実証では初期配置の条件付き4候補（JSON、メモ、月間カレンダー、PDF結合）を優先する。独立した作業は、安全な環境と共用証跡の準備状況に応じて並行できる。候補依存は[技術選定方針](technology-selection.md)を参照する。
+共通基盤＋文字数チェックの後は、初期配置候補を優先する。条件付きではJSON、メモ、月間カレンダーを先行し、PDF結合は重大拒否条件と依存の安全性が成立次第進める。実装は共用する機構・試験と依存に応じて並行できる。候補依存は[技術選定方針](technology-selection.md)を参照する。
 
 ## 元IDと検証方法の索引
 
@@ -31,7 +31,7 @@
 | G02 | [TOOL-QUICK-TODO](../requirements/tools/TOOL-QUICK-TODO.json) | `V_SOURCE_1`、`V_CATALOG`、`V_CATEGORY` | `Q_GATE`、`Q_TODO_LIMIT` | 同保存fixture/手順、許可項目名/状態/期限、件数・文字長/寿命、世代/消去/非復活・対象外保持。 |
 | G02 | [TOOL-CALENDAR-GLANCE](../requirements/tools/TOOL-CALENDAR-GLANCE.json) | `V_SOURCE_1`、`V_CATALOG`、`V_CATEGORY` | `Q_GATE` | L/D週開始曜日のみ保存、別面非同期、閲覧月/選択日非保持、消去・競合/破損・失敗/共有端末・非送信。暦境界fixtureをG06と共用。 |
 | G03 | [TOOL-PDF-MERGE](../requirements/tools/TOOL-PDF-MERGE.json) | `V_SOURCE_1`、`V_CATALOG`、`V_CATEGORY` | `Q_GATE`、`Q_PDF_LIMIT`、`Q_PDF_FEATURES` | L署名/暗号化/破損/能動機能/判定不能を各々E_PDF・出力0、順序/回転/寸法/内容/元SHA・保持範囲、D対象ビューアで意図しない実行等0/互換、件数/ページ/バイト/メモリ/中断。 |
-| G03 | [TOOL-PDF-SPLIT](../requirements/tools/TOOL-PDF-SPLIT.json) | `V_SOURCE_1`、`V_CATALOG`、`V_CATEGORY` | `Q_GATE`、`Q_PDF_LIMIT`、`Q_SPLIT` | 同PDF拒否fixture、4ページ1始まり閉区間・重複区分・グループ失敗の全出力0、属性/互換/境界を分割経路で確認。 |
+| G03 | [TOOL-PDF-SPLIT](../requirements/tools/TOOL-PDF-SPLIT.json) | `V_SOURCE_1`、`V_CATALOG`、`V_CATEGORY` | `Q_GATE`、`Q_PDF_LIMIT`、`Q_SPLIT` | 同PDF拒否fixtureで分割はE_INPUT・出力0（結合はE_PDF）。4ページ1始まり閉区間・重複区分・グループ失敗の全出力0、属性/互換/境界を分割経路で確認。 |
 | G04 | [TOOL-IMAGE-COMPRESS](../requirements/tools/TOOL-IMAGE-COMPRESS.json) | `V_SOURCE_1`、`V_CATALOG`、`V_CATEGORY` | `Q_GATE`、`Q_IMAGE_LIMIT`、`Q_QUALITY` | L/D方向/透過/色/破損/画素・展開量、同形式出力、容量と画質下限等号/両立不能/再圧縮劣化、中断で出力無効化。 |
 | G04 | [TOOL-IMAGE-RESIZE](../requirements/tools/TOOL-IMAGE-RESIZE.json) | `V_SOURCE_1`、`V_CATALOG`、`V_CATEGORY` | `Q_GATE`、`Q_IMAGE_LIMIT` | 同画像fixture、補正後寸法/縦横比/丸め/拡大ぼけ、情報保持・上限/中断。 |
 | G04 | [TOOL-IMAGE-FORMAT-CONVERT](../requirements/tools/TOOL-IMAGE-FORMAT-CONVERT.json) | `V_SOURCE_1`、`V_CATALOG`、`V_CATEGORY` | `Q_GATE`、`Q_IMAGE_LIMIT`、`Q_FORMATS` | 同fixture、PNG/JPEG/WebPの実形式組合せ・透明背景の明示確認・色差/複数フレーム拒否・境界/中断。 |
@@ -43,15 +43,17 @@
 | 通常品質 | [TOOL-TASK-STOPWATCH](../requirements/tools/TOOL-TASK-STOPWATCH.json) | — | `Q_TIMER_SUSPEND` | 制御時計・24h超・再読込と対象実機スリープ/バックグラウンドの実測で継続範囲・通知を決定。 |
 | 通常品質 | [TOOL-TEXT-WIDTH-NORMALIZE](../requirements/tools/TOOL-TEXT-WIDTH-NORMALIZE.json) | — | `Q_MAP` | Unicode版/明示カナ対応表・NFKC再現、変更確認前コピー拒否/再編集時失効を設計・品質検証。 |
 
-PDFの拒否ケースは結合・分割の両経路で個別に確認する。CSVの危険出力試験は有効な合成表で解析成功を先に観測し、数式の非実行と安全未確認出力の拒否を各経路で確認する。
+PDFの拒否ケースは出力ゼロを結合（E_PDF）・分割（E_INPUT）の両経路で個別に確認する。CSVの危険出力試験は有効な合成表で解析成功を先に観測し、数式の非実行と安全未確認出力の拒否を各経路で確認する。
 
 ## 着手条件・判定・成果物
 
-1. **机上調査。** Codexが公式仕様・配布元・保守・ライセンス・既知脆弱性を確認し、候補方式、合成fixture、独立正答、環境・版、上限測定条件、共用範囲を示す。実証は#39の正本PR承認・マージと#39完了後に、最新mainと対象仕様を固定し、後続IssueごとにPM確認とオーナーの着手承認を得る。
-2. **隔離実証。** Lは合成データを使う隔離ローカル／CI、Dは承認済み対象OS・ブラウザの実機、Sは必要な場合に別途承認された認証付き隔離配信。最小想定実機で候補上限の前後、処理中断、遅延完了、旧・途中出力無効化と復帰を確認する。対象端末・ビューア・表計算ソフトと版、対応形式・上限・保存寿命・暦範囲等は根拠と実測を基に判断する。標準APIだけの実証にも安全な環境と個別着手承認が必要。外部パッケージ取得を伴う実証は [#36](https://github.com/hitosh308/sakupane/issues/36) に基づく安全な環境確認または別途の範囲限定承認が前提。TEC006-J01の承認はCLIの限定隔離実証に限る。製品向けnpm CLIの既知High解消、css-whatの安全な解決または例外承認、共通依存・ライセンス・版の正式固定は#36に残る。
-3. **判定と採否。** 各 `tool_id + validation_id` で全必須条件を満たせば合格、逸脱は不合格、必要な環境・ケース・観測が欠ければ未実施。Codexは基準SHA、元ID・質問、方式・依存／環境／版、適用条件、期待値参照と実測、判定・未実施理由、合成fixture・独立正答・証跡の参照、制約と決定案を後続Issueに簡潔に記録する。PMが独立確認し、オーナーが質問の解消と各Q_GATEの採否を判断する。縮小案は承認後に再検証し、重大な安全性・正確性・データ保護を満たせる範囲がなければ見送りを提案する。通常13件も該当する品質・安全性受入を行い、通常工程の2質問を該当受入まで追跡する。
+1. **準備と着手。** 公式仕様・配布元・保守・ライセンス・既知脆弱性、合成fixture・独立正答・測定条件を確認する。設計・調査は先行できる。承認済み実装Issueごとに基準SHAと対象仕様を固定し、#36の条件と安全な隔離・非公開を確認して着手する。重大な安全性・正確性の条件は実装の初期に確認する。
+2. **実装中の隔離検証。** Lは合成データを使う隔離ローカル／CI、Dは承認済み対象OS・ブラウザの実機、Sは必要な場合に別途承認された認証付き隔離配信。最小想定実機で候補上限の前後、処理中断、遅延完了、旧・途中出力無効化と復帰を確認する。対象端末・ビューア・表計算ソフトと版、対応形式・上限・保存寿命・暦範囲等は根拠と実測を基に判断する。標準APIだけの場合も安全な環境と該当実装Issueの着手承認が必要。外部パッケージ取得を伴う実証は [#36](https://github.com/hitosh308/sakupane/issues/36) に基づく安全な環境確認または別途の範囲限定承認が前提。TEC006-J01の承認はCLIの限定隔離実証に限る。製品向けnpm CLIの既知High解消、css-whatの安全な解決または例外承認、共通依存・ライセンス・版の正式固定は#36に残る。
+3. **判定と採否。** 各 `tool_id + validation_id` で全必須条件を満たせば合格、逸脱は不合格、必要な環境・ケース・観測が欠ければ未実施。Codexは基準SHA、元ID・質問、方式・依存／環境／版、適用条件、期待値参照と実測、判定・未実施理由、合成fixture・独立正答・証跡の参照、制約と決定案を実装Issue／PRに簡潔に記録し、#40〜45から判定を追跡できるようにする。正式採用にはQ_GATE・必須検証・関連質問の解消とPM独立確認・オーナー採否が必要。縮小案は承認後に再検証し、重大な安全性・正確性・データ保護を満たせる範囲がなければ見送りを提案する。通常13件も該当する品質・安全性受入を行い、通常工程の2質問を該当受入まで追跡する。
 
 ## 証跡の共用と製品受入
+
+G01のNode隔離L実測とG02の実IndexedDBのL実測は、既存のハーネス・合成試料・ログとPMの限定確認を参照し、適用条件が一致する範囲で再利用する。ブラウザ固有の条件、隔離の未確認事項、D/Sや製品受入は該当工程に残す。G03〜06は机上調査の候補方式・試料設計・独立正答を再利用し、実測を要する条件は本実装で確認する。
 
 [006-19（#24）](https://github.com/hitosh308/sakupane/issues/24)／[TCM-08](../requirements/tool-common.md#tcm-08-公開技術検証) に従い、技術条件・合成fixture・観測経路・期待値が一致する観測は証跡を共用できる。元ID・出典・適用条件と各IDの判定を残し、期待値が異なる部分は別判定とする。共通PoCのL証跡（D-01〜04、E-04、C-02〜04、F-01）は保存・中断・停止・出力・非送信の一致範囲と観測手順に活用する。疑似ファイルやS/Dの代表結果から実ファイルの安全性・メモリ適合・個別ゲート通過を判定しない。
 
