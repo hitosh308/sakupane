@@ -1,0 +1,29 @@
+---
+import Layout from '../../components/Layout.astro'
+import { Workspace } from '../../components/Workspace.tsx'
+import { channel, includesTool } from '../../lib/static.ts'
+import { categoryPath, tool } from '../../lib/tool.ts'
+
+export function getStaticPaths() {
+  return includesTool ? [{ params: { slug: tool.slug } }] : []
+}
+---
+<Layout title={tool.name} description={tool.description} indexable={channel === 'public'}>
+  <nav class="breadcrumbs" aria-label="パンくずリスト">
+    <a href="/catalog/">カタログ</a> / <a href={categoryPath}>{tool.categoryLabel}</a>
+  </nav>
+  <h1>{tool.name}</h1>
+  <p>{tool.description}</p>
+  <details class="guidance">
+    <summary>使い方と制約</summary>
+    <ol>
+      <li>原稿を1欄以上入力します。ラベルと、0以上の整数の上限は欄ごとに任意で指定できます。</li>
+      <li>数え方と改行の扱いを選んで計測し、欄別の実測・残り・超過を確認します。</li>
+    </ol>
+    <p>改行を含める場合、CRLF・CR・LFはいずれも1つの改行として扱います。見た目の文字数や掲載先独自の数え方とは異なる場合があります。</p>
+  </details>
+  <Workspace client:only="preact" page="tool" channel={channel} includesTool={includesTool}>
+    <p slot="fallback" role="status">利用可否を確認しています。</p>
+  </Workspace>
+  <noscript><p>計測にはJavaScriptが必要です。</p></noscript>
+</Layout>

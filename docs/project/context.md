@@ -111,7 +111,7 @@ PLN-003（#4、market-research.json）とPLN-004（#5、competitor-research.json
 
 ## 基本設計・実装計画（DSG-001 / Issue #47、2026-12-11承認）
 - [基本設計・実装計画](../architecture/product-design.md)（DEC-046〜048）に従い、共通基盤と文字数チェックを先行し、初期パネル候補を優先する。独立した個別PoCを終了し、#40〜45を実装時検証の参照・判定追跡に使う。個別の正式採否と製品公開は別承認とする。
-- #36はTEC006-J02（DEC-049）によりopen・受入0/3のまま保留する。製品ビルドと依存の正式固定はゲートの解消とオーナー承認後に行う。
+- #36はTEC006-J02（DEC-049）によりopen・受入0/3のまま保留する。TEC006-J03（DEC-050）により#49のSTEP2Aで製品ソース・試験コードと隔離した標準Node純粋処理試験を先行できる。製品ビルドと依存の正式固定には引き続き#36の条件とオーナー承認を適用する。
 
 ## 未確定（仕様として実装しない）
 - 商標・名称の正式クリアランス、ドメイン、ライセンス。
@@ -121,6 +121,6 @@ PLN-003（#4、market-research.json）とPLN-004（#5、competitor-research.json
 - 収益目標・需要の検証。
 
 ## 次工程
-PLN-001〜008、REQ-001〜006、TEC-001〜005、TEC-007は完了（市場・競合調査とTEC-004は条件付き合格）。設計正本PRの承認・マージ後、共通基盤＋文字数チェックから実装Issueを必要順に起票する。#36の保留中は設計・タスク準備を進められる。着手と検証は[基本設計・実装計画](../architecture/product-design.md)および[検証計画](../architecture/tool-validation-plan.md)に従う。
+PLN-001〜008、REQ-001〜006、TEC-001〜005、TEC-007は完了（市場・競合調査とTEC-004は条件付き合格）。設計正本PRの承認・マージ後、共通基盤＋文字数チェックから実装Issueを必要順に起票する。#36の保留中は設計・タスク準備と承認範囲内のSTEP2Aを進められる。着手と検証は[基本設計・実装計画](../architecture/product-design.md)および[検証計画](../architecture/tool-validation-plan.md)に従う。
 
 開発方法は [AI駆動開発標準](../standards/ai-development.md) を参照。決定理由は [意思決定履歴](../decisions.md) を参照。

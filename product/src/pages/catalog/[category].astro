@@ -1,0 +1,10 @@
+---
+import Catalog from '../../components/Catalog.astro'
+import { includesTool } from '../../lib/static.ts'
+import { tool } from '../../lib/tool.ts'
+
+export function getStaticPaths() {
+  return includesTool ? [{ params: { category: tool.category } }] : []
+}
+---
+<Catalog category />

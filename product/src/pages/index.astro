@@ -1,0 +1,18 @@
+---
+import Layout from '../components/Layout.astro'
+import { Workspace } from '../components/Workspace.tsx'
+import { channel, includesTool } from '../lib/static.ts'
+import { tool, toolPath } from '../lib/tool.ts'
+---
+<Layout title="仕事に使うブラウザツール" description="日常の作業に使うツールを探し、マイパネルにまとめる。" indexable={channel === 'public'}>
+  <section class="hero">
+    <h1>仕事に使うツールを、ひとつのパネルに</h1>
+    <p>カタログからツールを選び、マイパネルに並べて作業できます。</p>
+    <div class="actions">
+      <a class="button primary" href="/catalog/">ツールを探す</a>
+      <a class="button" href="/panel/">マイパネルを開く</a>
+    </div>
+  </section>
+  {includesTool && <Workspace client:only="preact" page="home" channel={channel} includesTool={includesTool} />}
+  {channel === 'public' && includesTool && <noscript><a href={toolPath}>{tool.name}</a></noscript>}
+</Layout>

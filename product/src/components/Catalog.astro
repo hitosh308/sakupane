@@ -1,0 +1,20 @@
+---
+import Layout from './Layout.astro'
+import { Workspace } from './Workspace.tsx'
+import { channel, includesTool } from '../lib/static.ts'
+import { categoryPath, tool, toolPath } from '../lib/tool.ts'
+
+const { category = false } = Astro.props as { category?: boolean }
+const title = category ? tool.categoryLabel : 'ツールカタログ'
+---
+<Layout title={title} description="用途やキーワードでブラウザツールを探す。" indexable={channel === 'public'}>
+  <h1>{title}</h1>
+  <Workspace client:only="preact" page="catalog" channel={channel} includesTool={includesTool} category={category}>
+    <p slot="fallback" role="status">カタログを読み込んでいます。</p>
+  </Workspace>
+  {channel === 'public' && includesTool && <noscript>
+    <p><a href={categoryPath}>{tool.categoryLabel}</a></p>
+    <h2><a href={toolPath}>{tool.name}</a></h2>
+    <p>{tool.description}</p>
+  </noscript>}
+</Layout>

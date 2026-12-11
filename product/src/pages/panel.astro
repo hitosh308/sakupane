@@ -1,0 +1,13 @@
+---
+import Layout from '../components/Layout.astro'
+import { Workspace } from '../components/Workspace.tsx'
+import { channel, includesTool } from '../lib/static.ts'
+---
+<Layout title="マイパネル" description="ツールを配置して、同じブラウザで作業する。">
+  <h1>マイパネル</h1>
+  <p>配置はこのブラウザに保存されます。端末間では同期されず、サイトデータを消去すると失われます。</p>
+  <Workspace client:only="preact" page="panel" channel={channel} includesTool={includesTool}>
+    <p slot="fallback" role="status">配置を読み込んでいます。</p>
+  </Workspace>
+  <noscript><p>マイパネルの操作にはJavaScriptが必要です。</p></noscript>
+</Layout>
