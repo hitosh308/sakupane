@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { routeDecision } from '../deployment/guard.ts'
 import { copyCurrent } from '../src/lib/clipboard.ts'
-import { CountError, formatResult, measure, replaceTextRange, updateText } from '../src/lib/count.ts'
+import { CountCapacityError, CountError, formatResult, measure, replaceTextRange, updateText } from '../src/lib/count.ts'
 import {
   initialPlacement, movePlacement, nextPanel, PanelError, readPanel, resizePlacement,
 } from '../src/lib/layout.ts'
@@ -11,6 +11,8 @@ import { LEASE, PublicationGate, TIMEOUT } from '../src/lib/state.ts'
 import { matchesTool, tool, toolPath } from '../src/lib/tool.ts'
 
 const entry = (text, limit = '', label = '') => ({ text, limit, label })
+const revision = (generation, epoch = 'synthetic-store-A') => ({ epoch, generation })
+const store = revision(0).epoch
 const scalar = entries => measure(entries, 'unicode_scalar', true)
 const publication = (revision, allowed = true, channel = 'preview', apps = [application]) =>
   JSON.stringify({ format: 1, channel, revision, apps, allow: { [tool.id]: allowed } })
@@ -61,6 +63,32 @@ test('E-01 absent limits and exact large integers preserve field order', () => {
   assert.throws(() => scalar([]), /At least one entry/)
 })
 
+test('FIX01 R03 / NFR-04-AC01 bounds the number of input rows', () => {
+  const rows = Array.from({ length: 20 }, () => entry('A'))
+  assert.equal(scalar(rows).rows.length, 20)
+  assert.throws(() => scalar([...rows, entry('A')]), error =>
+    error instanceof CountCapacityError && error.area === 'rows')
+})
+
+test('FIX01 R03 / NFR-04-AC01 bounds total raw UTF-16 across rows before encoding', () => {
+  const first = entry('猫'.repeat(49_999) + '\r\n')
+  const second = entry('😀'.repeat(24_999) + 'a')
+  const atLimit = measure([first, second], 'utf8_bytes', false)
+  assert.deepEqual(atLimit.rows.map(row => row.length), [149_997, 99_997])
+  assert.throws(() => measure([first, { ...second, text: second.text + 'X' }], 'utf8_bytes', false), error =>
+    error instanceof CountCapacityError && error.area === 'text' && error.row === 1)
+})
+
+test('FIX01 R03 / NFR-04-AC01 rejects overlong limit inputs before BigInt', () => {
+  const largest = '9'.repeat(32)
+  assert.equal(scalar([entry('A', ' ' + largest + ' ')]).rows[0].remaining,
+    99999999999999999999999999999998n)
+  for (const raw of [largest + '0', ' '.repeat(64) + '9']) {
+    assert.throws(() => scalar([entry('X'), entry('A', raw)]), error =>
+      error instanceof CountCapacityError && error.area === 'limit' && error.row === 1)
+  }
+})
+
 test('COM-02 matches the name, description and search terms', () => {
   for (const query of [tool.name, '掲載先ごと', '原稿チェック', '  ＵＴＦ－８  ']) {
     assert.equal(matchesTool(query), true)
@@ -69,27 +97,39 @@ test('COM-02 matches the name, description and search terms', () => {
 })
 
 test('D-01/D-02/E-02 layout validates width and keeps explicit empty after deletion', () => {
-  const first = nextPanel(undefined, 0, [initialPlacement()])
+  const first = nextPanel(undefined, store, revision(0), [initialPlacement()])
   const moved = movePlacement(first.placements[0])
   assert.equal(moved.column, 2)
   assert.deepEqual(resizePlacement(moved), { id: tool.id, column: 1, width: 2 })
-  assert.throws(() => nextPanel(first, 1, [moved, moved]), { code: 'scope' })
-  assert.throws(() => nextPanel(first, 1, [{ ...moved, width: 2 }]), { code: 'scope' })
-  const removed = nextPanel(first, 1, [])
+  assert.throws(() => nextPanel(first, store, revision(1), [moved, moved]), { code: 'scope' })
+  assert.throws(() => nextPanel(first, store, revision(1), [{ ...moved, width: 2 }]), { code: 'scope' })
+  const removed = nextPanel(first, store, revision(1), [])
   assert.equal(readPanel(removed).generation, 2)
   assert.deepEqual(readPanel(removed).placements, [])
-  assert.throws(() => nextPanel(removed, 1, [moved]), { code: 'conflict' })
+  assert.throws(() => nextPanel(removed, store, revision(1), [moved]), { code: 'conflict' })
 })
 
 test('D-03/PNL-09 repairs only a known layout and checks generation during recovery', () => {
   const known = { version: 1, generation: 3, placements: 'damaged' }
   assert.throws(() => readPanel(known), { code: 'layout' })
-  assert.equal(nextPanel(known, 3, [], true).generation, 4)
-  assert.throws(() => nextPanel(known, 2, [], true), { code: 'conflict' })
+  assert.equal(nextPanel(known, store, revision(3), [], true).generation, 4)
+  assert.throws(() => nextPanel(known, store, revision(2), [], true), { code: 'conflict' })
   for (const unknown of [{ ...known, version: 2 }, { ...known, anotherArea: {} }, null]) {
-    assert.throws(() => nextPanel(unknown, 3, [], true), error =>
+    assert.throws(() => nextPanel(unknown, store, revision(3), [], true), error =>
       error instanceof PanelError && error.code === 'scope')
   }
+})
+
+test('FIX01 R02 / PNL-06-AC04 rejects the old store even at the same generation', () => {
+  const replacement = 'synthetic-store-B'
+  const old = nextPanel(undefined, store, revision(0), [initialPlacement()])
+  const fresh = nextPanel(undefined, replacement, revision(0, replacement), [])
+  assert.equal(old.generation, 1)
+  assert.equal(fresh.generation, 1)
+  assert.throws(() => nextPanel(undefined, replacement, revision(0), [initialPlacement()]), { code: 'conflict' })
+  assert.throws(() => nextPanel(fresh, replacement, revision(1), old.placements), { code: 'conflict' })
+  assert.throws(() => nextPanel({ ...fresh, placements: null }, replacement, revision(1), [], true), { code: 'conflict' })
+  assert.deepEqual(nextPanel(fresh, replacement, revision(1, replacement), []).placements, [])
 })
 
 function fixture(fetchState) {

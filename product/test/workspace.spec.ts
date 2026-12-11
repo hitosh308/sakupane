@@ -149,10 +149,10 @@ test('PNL-06/09 古いタブの更新拒否と配置の非復活', async ({ page
   await page.getByRole('button', { name: '配置を編集' }).click()
   await page.getByRole('button', { name: '配置を削除' }).click()
   await page.getByRole('button', { name: '削除を確定' }).click()
-  await expect(page.getByText('パネルの配置を保存しました。')).toBeVisible()
+  await expect(page.getByText('対象の配置の消去を確認しました。')).toBeVisible()
   await other.getByRole('button', { name: '配置を編集' }).click()
   await other.getByRole('button', { name: '右へ移動' }).click()
-  await expect(other.getByText(/別のタブで配置が更新されました/)).toBeVisible()
+  await expect(other.getByText(/別のタブで配置または保存領域が更新されました/)).toBeVisible()
   await other.reload()
   await expect(other.getByText('配置は空です。', { exact: false })).toBeVisible()
 })
@@ -201,4 +201,139 @@ test('A-02/F-02 未知のURLは操作不可、プレビューは検索対象外'
   await page.goto(toolPath)
   await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex, nofollow')
   expect(await (await page.request.get('/sitemap.xml')).text()).not.toContain(toolPath)
+})
+
+async function readStoredPanel(page: Page) {
+  return page.evaluate(() => new Promise<{ epoch: string; generation: number; count: number }>((resolve, reject) => {
+    const open = indexedDB.open('sakupane-preview', 2)
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const database = open.result
+      const transaction = database.transaction('panel')
+      const store = transaction.objectStore('panel')
+      const epoch = store.get('epoch')
+      const layout = store.get('layout')
+      transaction.onabort = () => { database.close(); reject(transaction.error) }
+      transaction.oncomplete = () => {
+        database.close()
+        resolve({ epoch: epoch.result, generation: layout.result.generation, count: layout.result.placements.length })
+      }
+    }
+  }))
+}
+
+async function abortNextPanelWrite(page: Page) {
+  await page.evaluate(() => {
+    const realCommit = IDBTransaction.prototype.commit
+    IDBTransaction.prototype.commit = function () {
+      IDBTransaction.prototype.commit = realCommit
+      // Abort the actual readwrite transaction after put was queued.
+      this.abort()
+    }
+  })
+}
+
+for (const operation of ['配置を削除', 'パネルを初期化'] as const) {
+  test(`FIX01 R01 / PNL-07-AC04 実IndexedDBのabort後に${operation}を再試行`, async ({ page }) => {
+    await publication(page)
+    await page.goto('/panel/')
+    await expect(field(page)).toBeVisible()
+    await page.getByRole('button', { name: '配置を編集' }).click()
+    const before = await readStoredPanel(page)
+    await abortNextPanelWrite(page)
+    await page.getByRole('button', { name: operation, exact: true }).click()
+    await page.getByRole('button', { name: operation === '配置を削除' ? '削除を確定' : '初期化を確定' }).click()
+    await expect(page.getByText(/以前の配置が残っている可能性/)).toBeVisible()
+    await expect(page.getByText('対象の配置の消去を確認しました。')).toHaveCount(0)
+    if (operation === '配置を削除') await expect(page.locator('#text-length')).toHaveCount(0)
+    expect(await readStoredPanel(page)).toEqual(before)
+
+    await page.getByRole('button', { name: '保存領域の消去を再試行' }).click()
+    await expect(page.getByText('対象の配置の消去を確認しました。')).toBeVisible()
+    await expect(page.getByRole('button', { name: '保存領域の消去を再試行' })).toHaveCount(0)
+    await page.reload()
+    const after = { ...before, generation: before.generation + 1, count: operation === '配置を削除' ? 0 : 1 }
+    expect(await readStoredPanel(page)).toEqual(after)
+    if (!after.count) await expect(page.getByText(/配置は空です/)).toBeVisible()
+    else await expect(field(page).getByLabel('本文', { exact: true })).toHaveValue('')
+  })
+}
+
+test('FIX01 R01 / PNL-06-AC03 配置の未保存変更を同じ画面から再試行', async ({ page }) => {
+  await publication(page)
+  await page.goto('/panel/')
+  await expect(field(page)).toBeVisible()
+  await page.getByRole('button', { name: '配置を編集' }).click()
+  const before = await readStoredPanel(page)
+  await abortNextPanelWrite(page)
+  await page.getByRole('button', { name: '右へ移動' }).click()
+  await expect(page.getByText(/この画面内だけに反映しています/)).toBeVisible()
+  await expect(page.locator('#text-length')).toHaveClass(/right/)
+  await expect(page.getByText('パネルの配置を保存しました。')).toHaveCount(0)
+  expect(await readStoredPanel(page)).toEqual(before)
+  await page.getByRole('button', { name: '配置の保存を再試行' }).click()
+  await expect(page.getByText('パネルの配置を保存しました。')).toBeVisible()
+  await page.reload()
+  await expect(page.locator('#text-length')).toHaveClass(/right/)
+  expect(await readStoredPanel(page)).toEqual({ ...before, generation: before.generation + 1 })
+})
+
+test('FIX01 R02 / PNL-06-AC04 保存領域を再生成すると同じ世代でも旧タブの削除を拒否する', async ({ page, context }) => {
+  await publication(page)
+  await page.goto('/panel/')
+  await expect(field(page)).toBeVisible()
+  await page.getByRole('button', { name: '配置を編集' }).click()
+  const before = await readStoredPanel(page)
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase('sakupane-preview')
+    request.onsuccess = () => resolve()
+    request.onerror = () => reject(request.error)
+    request.onblocked = () => reject(new Error('Database deletion blocked'))
+  }))
+  const fresh = await context.newPage()
+  await publication(fresh)
+  await fresh.goto('/panel/')
+  await expect(field(fresh)).toBeVisible()
+  await fresh.getByRole('button', { name: '配置を編集' }).click()
+  const after = await readStoredPanel(fresh)
+  expect(after.generation).toBe(before.generation)
+  expect(after.epoch).not.toBe(before.epoch)
+  await page.getByRole('button', { name: '配置を削除' }).click()
+  await page.getByRole('button', { name: '削除を確定' }).click()
+  await expect(page.getByText(/別のタブで配置または保存領域が更新されました/)).toBeVisible()
+  expect(await readStoredPanel(fresh)).toEqual(after)
+  await page.reload()
+  await expect(field(page)).toBeVisible()
+})
+
+test('FIX01 R03 / NFR-04-AC01 候補値を超えた入力を拒否し旧結果とコピーを失効する', async ({ page }) => {
+  await publication(page)
+  await page.goto(toolPath)
+  const add = page.getByRole('button', { name: '原稿欄を追加' })
+  for (let index = 1; index < 20; index++) await add.click()
+  const body = field(page).getByLabel('本文', { exact: true })
+  const second = field(page, 2).getByLabel('本文', { exact: true })
+  const limit = field(page).getByLabel('上限（任意）')
+  const copy = page.getByRole('button', { name: '結果をコピー' })
+  await body.fill('x'.repeat(99_999))
+  await second.fill('y')
+  await limit.fill('9'.repeat(32))
+  await calculate(page)
+  await expect(result(page)).toContainText('原稿欄 1：99999')
+
+  for (const exceed of [
+    () => add.click(),
+    () => second.fill('yz'),
+    () => limit.fill('9'.repeat(33)),
+  ]) {
+    await exceed()
+    await expect(page.getByText('E_RESOURCE', { exact: true })).toBeVisible()
+    await expect(result(page)).toHaveCount(0)
+    await expect(copy).toBeDisabled()
+    await calculate(page)
+    await expect(result(page)).toBeVisible()
+  }
+  await expect(page.getByRole('group', { name: /^原稿欄 / })).toHaveCount(20)
+  await expect(second).toHaveValue('y')
+  await expect(limit).toHaveValue('9'.repeat(32))
 })

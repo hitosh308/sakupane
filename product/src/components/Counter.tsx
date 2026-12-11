@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import { copyCurrent } from '../lib/clipboard.ts'
 import {
-  CountError, formatResult, measure, normalizeLinebreaks, replaceTextRange, unitLabels, updateText,
+  boundedLimit, checkTextSize, COUNT_CAPACITY, CountCapacityError, CountError,
+  formatResult, measure, normalizeLinebreaks, replaceTextRange, unitLabels, updateText,
   type CountResult, type Entry, type Unit,
 } from '../lib/count.ts'
 
@@ -10,6 +11,12 @@ const blank = (id: number): Row => ({ id, label: '', text: '', limit: '' })
 const errors = {
   E_LIMIT: '上限には0以上の整数を入力してください。',
   E_TEXT: '数えられない文字列が含まれています。該当欄の本文を置き換えてください。',
+}
+
+const capacityMessages = {
+  rows: `原稿欄は${COUNT_CAPACITY.rows}欄までです。`,
+  text: `本文の合計はUTF-16で${COUNT_CAPACITY.textUnits.toLocaleString('ja-JP')}コード単位までです。原稿を分けて計測してください。`,
+  limit: `上限は${COUNT_CAPACITY.limitDigits}桁までです。`,
 }
 
 interface Props {
@@ -24,7 +31,7 @@ export function Counter({ permitted, onWorkChange }: Props) {
   const [includeLines, setIncludeLines] = useState(true)
   const [result, setResult] = useState<CountResult>()
   const currentResult = useRef<CountResult>()
-  const [error, setError] = useState<CountError>()
+  const [error, setError] = useState<CountError | CountCapacityError>()
   const [status, setStatus] = useState('')
   const [copying, setCopying] = useState(false)
   const pending = useRef(false)
@@ -62,8 +69,34 @@ export function Counter({ permitted, onWorkChange }: Props) {
     onWorkChange?.(next.some(row => !!(row.text || row.label || row.limit)))
   }
 
-  function edit(id: number, field: keyof Entry, value: string) {
-    if (permitted()) update(rows.map(row => row.id === id ? { ...row, [field]: value } : row))
+  function showCapacity(failure: CountCapacityError) {
+    invalidate()
+    setError(failure)
+    setStatus(capacityMessages[failure.area])
+  }
+
+  function editInput(
+    row: Row, index: number, input: HTMLInputElement | HTMLTextAreaElement, field: keyof Entry,
+  ) {
+    const previous = field === 'text' ? normalizeLinebreaks(row.text) : row[field]
+    if (!permitted()) {
+      input.value = previous
+      return
+    }
+    try {
+      let value = input.value
+      if (field === 'text') {
+        const others = rows.reduce((total, item) => total + (item.id === row.id ? 0 : item.text.length), 0)
+        checkTextSize(others + value.length, index)
+        value = updateText(row.text, value)
+        checkTextSize(others + value.length, index)
+      } else if (field === 'limit') boundedLimit(value, index)
+      update(rows.map(item => item.id === row.id ? { ...item, [field]: value } : item))
+    } catch (failure) {
+      if (!(failure instanceof CountCapacityError)) throw failure
+      input.value = previous
+      showCapacity(failure)
+    }
   }
 
   function run() {
@@ -78,7 +111,8 @@ export function Counter({ permitted, onWorkChange }: Props) {
       onWorkChange?.(true)
     } catch (failure) {
       if (!permitted()) return
-      if (failure instanceof CountError) {
+      if (failure instanceof CountCapacityError) showCapacity(failure)
+      else if (failure instanceof CountError) {
         setError(failure)
         setStatus(errors[failure.code])
       } else setStatus('計測できませんでした。原稿量を減らして再試行してください。')
@@ -103,6 +137,9 @@ export function Counter({ permitted, onWorkChange }: Props) {
 
   return <div>
     <p class="muted">本文と結果はこの画面内で扱います。送信・保存は行いません。</p>
+    <p class="muted">原稿は最大{COUNT_CAPACITY.rows}欄。本文の合計はUTF-16で
+      {COUNT_CAPACITY.textUnits.toLocaleString('ja-JP')}コード単位まで（改行の計測設定にかかわらず元本文で判定）。
+      上限は最大{COUNT_CAPACITY.limitDigits}桁です。</p>
     <div class="counter-settings">
       <label>数え方
         <select value={unit} onChange={event => {
@@ -121,38 +158,46 @@ export function Counter({ permitted, onWorkChange }: Props) {
       }} />改行を数える</label>
     </div>
     {rows.map((row, index) => {
-      const textError = error?.row === index && error.code === 'E_TEXT'
-      const limitError = error?.row === index && error.code === 'E_LIMIT'
+      const textError = error?.row === index && (error instanceof CountCapacityError ? error.area === 'text' : error.code === 'E_TEXT')
+      const limitError = error?.row === index && (error instanceof CountCapacityError ? error.area === 'limit' : error.code === 'E_LIMIT')
       const measured = result?.rows[index]
       return <fieldset key={row.id} class="entry">
         <legend>原稿欄 {index + 1}</legend>
         <div class="entry-settings">
           <label>ラベル（任意）
             <input id={`${formId}-label-${row.id}`} value={row.label} autoComplete="off"
-              onInput={event => edit(row.id, 'label', event.currentTarget.value)} />
+              onInput={event => editInput(row, index, event.currentTarget, 'label')} />
           </label>
           <label>上限（任意）
             <input value={row.limit} inputMode="numeric" autoComplete="off"
               aria-invalid={limitError || undefined} aria-describedby={limitError ? `${formId}-status` : undefined}
-              onInput={event => edit(row.id, 'limit', event.currentTarget.value)} />
+              onInput={event => editInput(row, index, event.currentTarget, 'limit')} />
           </label>
         </div>
         <label>本文
           <textarea id={`${formId}-text-${row.id}`} rows={4} value={normalizeLinebreaks(row.text)}
             autoComplete="off" aria-invalid={textError || undefined}
             aria-describedby={textError ? `${formId}-status` : undefined}
-            onInput={event => edit(row.id, 'text', updateText(row.text, event.currentTarget.value))}
+            onInput={event => editInput(row, index, event.currentTarget, 'text')}
             onPaste={event => {
               if (!event.clipboardData || !permitted()) return
               event.preventDefault()
               const input = event.currentTarget
               const { selectionStart, selectionEnd } = input
               const pasted = event.clipboardData.getData('text/plain')
-              const raw = replaceTextRange(row.text, selectionStart, selectionEnd, pasted)
-              input.value = normalizeLinebreaks(raw)
-              const cursor = selectionStart + normalizeLinebreaks(pasted).length
-              input.setSelectionRange(cursor, cursor)
-              edit(row.id, 'text', raw)
+              try {
+                const others = rows.reduce((total, item) => total + (item.id === row.id ? 0 : item.text.length), 0)
+                checkTextSize(others + pasted.length, index)
+                const raw = replaceTextRange(row.text, selectionStart, selectionEnd, pasted)
+                checkTextSize(others + raw.length, index)
+                input.value = normalizeLinebreaks(raw)
+                const cursor = selectionStart + normalizeLinebreaks(pasted).length
+                input.setSelectionRange(cursor, cursor)
+                update(rows.map(item => item.id === row.id ? { ...item, text: raw } : item))
+              } catch (failure) {
+                if (!(failure instanceof CountCapacityError)) throw failure
+                showCapacity(failure)
+              }
             }} />
         </label>
         {measured && <p class={measured.excess && measured.excess > 0n ? 'exceeded' : ''}>
@@ -168,6 +213,10 @@ export function Counter({ permitted, onWorkChange }: Props) {
     <div class="actions">
       <button type="button" onClick={() => {
         if (!permitted()) return
+        if (rows.length >= COUNT_CAPACITY.rows) {
+          showCapacity(new CountCapacityError('rows'))
+          return
+        }
         const id = nextId.current++
         focusLabel.current = id
         update([...rows, blank(id)])
@@ -186,7 +235,7 @@ export function Counter({ permitted, onWorkChange }: Props) {
       <pre>{formatResult(result)}</pre>
     </section>}
     <p class={error ? 'status error' : 'status'} id={`${formId}-status`} role="status">
-      {error && <strong>{error.code} </strong>}{status}
+      {error && <strong>{error instanceof CountCapacityError ? error.message : error.code} </strong>}{status}
     </p>
   </div>
 }

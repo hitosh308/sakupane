@@ -3,6 +3,7 @@ import { tool } from './tool.ts'
 type Column = 1 | 2
 type Width = 1 | 2
 export interface Placement { id: typeof tool.id; column: Column; width: Width }
+export interface PanelRevision { epoch: string; generation: number }
 export interface Panel { version: 1; generation: number; placements: Placement[] }
 
 export class PanelError extends Error {
@@ -38,8 +39,9 @@ export function readPanel(value: unknown): Panel {
 }
 
 export function nextPanel(
-  raw: unknown, expected: number, placements: Placement[], recover = false,
+  raw: unknown, epoch: unknown, expected: PanelRevision, placements: Placement[], recover = false,
 ): Panel {
+  if (epoch !== expected.epoch) throw new PanelError('conflict')
   let current: Panel
   try {
     current = readPanel(raw)
@@ -50,9 +52,10 @@ export function nextPanel(
     const damaged = raw as { generation: number }
     current = { ...emptyPanel(), generation: damaged.generation }
   }
-  if (current.generation !== expected) throw new PanelError('conflict')
-  if (!validPlacements(placements) || !Number.isSafeInteger(expected + 1)) throw new PanelError('scope')
-  return { version: 1, generation: expected + 1, placements }
+  if (current.generation !== expected.generation) throw new PanelError('conflict')
+  const generation = current.generation + 1
+  if (!validPlacements(placements) || !Number.isSafeInteger(generation)) throw new PanelError('scope')
+  return { version: 1, generation, placements }
 }
 
 export function movePlacement(placement: Placement): Placement {

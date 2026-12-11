@@ -1,6 +1,32 @@
 export interface Entry { label: string; text: string; limit: string }
 export type Unit = 'unicode_scalar' | 'utf8_bytes'
 
+// Provisional bounds for synchronous work. Verify on the minimum target device before release.
+export const COUNT_CAPACITY = { rows: 20, textUnits: 100_000, limitDigits: 32 } as const
+
+export class CountCapacityError extends Error {
+  readonly area: 'rows' | 'text' | 'limit'
+  readonly row: number
+
+  constructor(area: CountCapacityError['area'], row = -1) {
+    super('E_RESOURCE')
+    this.area = area
+    this.row = row
+  }
+}
+
+export function checkTextSize(units: number, row: number) {
+  if (units > COUNT_CAPACITY.textUnits) throw new CountCapacityError('text', row)
+}
+
+export function boundedLimit(raw: string, row: number) {
+  // Bound work on padded input as well as the integer passed to BigInt.
+  if (raw.length > COUNT_CAPACITY.limitDigits * 2) throw new CountCapacityError('limit', row)
+  const digits = raw.trim()
+  if (digits.length > COUNT_CAPACITY.limitDigits) throw new CountCapacityError('limit', row)
+  return digits
+}
+
 export class CountError extends Error {
   readonly row: number
   readonly code: 'E_TEXT' | 'E_LIMIT'
@@ -16,6 +42,13 @@ export const normalizeLinebreaks = (text: string) => text.replace(/\r\n?/g, '\n'
 
 export function measure(entries: readonly Entry[], unit: Unit, countLinebreak: boolean) {
   if (!entries.length) throw new RangeError('At least one entry is required')
+  if (entries.length > COUNT_CAPACITY.rows) throw new CountCapacityError('rows')
+  let total = 0
+  for (const [row, entry] of entries.entries()) {
+    total += entry.text.length
+    checkTextSize(total, row)
+    boundedLimit(entry.limit, row)
+  }
   const rows = entries.map(({ label, text, limit }, index) => {
     if (!text.isWellFormed()) throw new CountError('E_TEXT', index)
     const digits = limit.trim()

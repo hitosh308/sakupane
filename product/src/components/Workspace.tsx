@@ -18,7 +18,7 @@ const labels: Record<Availability, string> = {
   expired: '利用許可の期限が切れました。',
   failed: '利用可否を確認できません。接続を確認して再読み込みしてください。',
 }
-const initialRead: PanelRead = { kind: 'ready', panel: emptyPanel() }
+const isDestructive = (action: Change) => action === 'remove' || action === 'reset' || action === 'recover'
 
 interface Props {
   page: Page
@@ -33,8 +33,8 @@ export function Workspace({ page, channel, includesTool, category = false }: Pro
   const gate = useRef<PublicationGate>()
   const seen = useRef(false)
   const [loaded, setLoaded] = useState(false)
-  const [storage, setStorage] = useState<PanelRead>(initialRead)
-  const [local, setLocal] = useState<Placement[]>()
+  const [storage, setStorage] = useState<PanelRead>({ kind: 'unavailable' })
+  const [pending, setPending] = useState<{ action: Change; placements: Placement[] }>()
   const [busy, setBusy] = useState(false)
   const saving = useRef(false)
   const [conflict, setConflict] = useState(false)
@@ -54,7 +54,7 @@ export function Workspace({ page, channel, includesTool, category = false }: Pro
   const allowed = includesTool && view.status === 'allowed'
   const panel = storage.kind === 'ready' ? storage.panel : emptyPanel()
   const offersInitial = includesTool && page === 'panel' && allowed
-  const shown = local ?? (loaded && storage.kind === 'ready' && !panel.generation && offersInitial
+  const shown = pending?.placements ?? (loaded && storage.kind === 'ready' && !panel.generation && offersInitial
     ? [initialPlacement()] : panel.placements)
   const placement = shown[0]
 
@@ -102,10 +102,15 @@ export function Workspace({ page, channel, includesTool, category = false }: Pro
     return status === 'allowed' && latest.current.epoch === view.epoch
   }
 
-  async function change(action: Change, placements: Placement[]) {
-    if (saving.current || !loaded || conflict) return
-    const requiresPermission = placements.length > 0
-    const authorize = () => !requiresPermission || permitted()
+  function discardWork() {
+    hasWork.current = false
+    setExpanded(false)
+    setWorkVersion(version => version + 1)
+  }
+
+  async function change(action: Change, placements: Placement[], retry = false) {
+    if (saving.current || !loaded || conflict || (pending && !retry)) return
+    const authorize = () => placements.length === 0 || permitted()
     if (!authorize()) return
     const recover = action === 'recover'
     if ((storage.kind === 'damaged') !== recover || storage.kind === 'unknown') return
@@ -113,34 +118,36 @@ export function Workspace({ page, channel, includesTool, category = false }: Pro
     saving.current = true
     setBusy(true)
     setNotice('')
+    let snapshot: PanelRead = storage
     try {
-      if (storage.kind === 'unavailable' || local !== undefined) {
-        if (authorize()) {
-          setLocal(placements)
-          setNotice('保存できないため、この画面内だけに反映しました。')
-        }
-      } else {
-        const expected = storage.kind === 'damaged' ? storage.generation : panel.generation
-        setStorage({ kind: 'ready', panel: await savePanel(channel, expected, placements, authorize, recover) })
-        if (action !== 'initialize' && authorize()) setNotice('パネルの配置を保存しました。')
+      if (snapshot.kind === 'unavailable') {
+        snapshot = await loadPanel(channel)
+        if (snapshot.kind === 'unavailable') throw new Error('Panel storage is unavailable')
+        // A session-only change did not observe an existing record. Never replace it on retry.
+        if (snapshot.kind !== 'ready' || snapshot.panel.generation !== 0) throw new PanelError('conflict')
+        setStorage(snapshot)
       }
-      if (action === 'remove' || action === 'reset' || recover) {
-        hasWork.current = false
-        setExpanded(false)
-        setWorkVersion(version => version + 1)
+      const next = await savePanel(channel, snapshot.revision, placements, authorize, recover)
+      setStorage({ kind: 'ready', panel: next, revision: { ...snapshot.revision, generation: next.generation } })
+      setPending(undefined)
+      if (action !== 'initialize' && authorize()) {
+        setNotice(isDestructive(action) ? '対象の配置の消去を確認しました。' : 'パネルの配置を保存しました。')
       }
+      if (isDestructive(action) && !retry) discardWork()
     } catch (error) {
-      if (error instanceof PanelError && error.code === 'permission') {
-        setNotice('利用許可が失効したため、配置の変更は保存されていません。')
-      } else if (error instanceof PanelError && error.code === 'conflict') {
+      if (error instanceof PanelError && error.code === 'conflict') {
         setConflict(true)
-        setNotice('別のタブで配置が更新されました。再読み込みしてください。現在の未保存入力は失われます。')
-      } else if (error instanceof PanelError || recover) {
-        setNotice('対象の配置を安全に更新できませんでした。保存状態を再読み込みして確認してください。')
-      } else if (authorize()) {
-        setLocal(placements)
-        setNotice('配置を保存できませんでした。この画面内だけに反映しました。')
-      } else setNotice('配置を保存できませんでした。')
+        setNotice('別のタブで配置または保存領域が更新されました。再読み込みしてください。現在の未保存入力は失われます。')
+      } else if (error instanceof PanelError && error.code === 'scope') {
+        setConflict(true)
+        setNotice('保存対象の範囲を確認できません。変更を保存せず、残存範囲も不明です。障害解消後に再読み込みしてください。')
+      } else if (error instanceof PanelError && error.code === 'permission' && !isDestructive(action)) {
+        setNotice('利用許可が失効したため、配置の変更は保存されていません。')
+      } else {
+        const draft = isDestructive(action) && (!authorize() || recover) ? [] : placements
+        setPending({ action, placements: draft })
+        if (isDestructive(action) && !retry) discardWork()
+      }
     } finally {
       saving.current = false
       setBusy(false)
@@ -175,7 +182,7 @@ export function Workspace({ page, channel, includesTool, category = false }: Pro
     else (addButton.current ?? editButton.current)?.focus()
   }
 
-  const editable = loaded && !busy && !conflict && storage.kind !== 'unknown' && storage.kind !== 'damaged'
+  const editable = loaded && !busy && !pending && !conflict && storage.kind !== 'unknown' && storage.kind !== 'damaged'
   const showTool = allowed && matchesTool(query)
   const width = placement?.width === 2 ? 'wide' : placement?.column === 2 ? 'right' : ''
   const move = () => {
@@ -291,10 +298,24 @@ export function Workspace({ page, channel, includesTool, category = false }: Pro
           ? '保存形式を確認できません。残存範囲が不明のため変更していません。障害解消後に再読み込みしてください。'
           : storage.kind === 'damaged' ? 'パネルの配置が破損しています。確認後に配置だけを初期化できます。'
           : '配置の保存領域を利用できません。この画面内の変更は再訪時に復元されません。'}</p>
-        {storage.kind === 'damaged' && page === 'panel' && <button type="button" disabled={busy || conflict}
+        {storage.kind === 'damaged' && page === 'panel' && <button type="button" disabled={busy || !!pending || conflict}
           onClick={event => ask('recover', event.currentTarget)}>破損した配置を初期化</button>}
         {storage.kind === 'damaged' && page !== 'panel' && <a href="/panel/">マイパネルで配置を確認</a>}
       </div>}
+    {pending && <div class="card">
+      <p role="status">{isDestructive(pending.action)
+        ? '保存領域からの消去を確認できませんでした。以前の配置が残っている可能性があります。'
+        : '配置を保存できませんでした。この画面内だけに反映しています。'}</p>
+      <button type="button" disabled={busy || conflict || (!isDestructive(pending.action) && pending.placements.length > 0 && !allowed)}
+        onClick={() => {
+          const { action, placements } = pending
+          const desired = action === 'reset' || action === 'recover'
+            ? (permitted() ? [initialPlacement()] : [])
+            : placements
+          void change(action, desired, true)
+        }}>{isDestructive(pending.action) ? '保存領域の消去を再試行' : '配置の保存を再試行'}</button>
+    </div>}
+    {conflict && <button type="button" onClick={() => window.location.reload()}>保存状態を再読み込み</button>}
     <p class="status" role="status">{notice}</p>
     <dialog ref={dialog} aria-labelledby="confirmation-title" onCancel={event => {
       event.preventDefault()
