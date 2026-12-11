@@ -13,6 +13,9 @@ jobs:
     timeout-minutes: 15
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
+      APPROVED_HEAD: 59e54120837d217e3a79e196c85472ff504b575c
+      BASELINE_MAIN: 28ad9de5a5a58e78026a66b724118eb414094630
+      APPROVED_TREE: 00067e5a6cbfd60418466c7a2f813bf2a33109bc
     steps:
       - name: Check out the temporary handoff branch
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -23,7 +26,7 @@ jobs:
       - name: Check out the approved PoC source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: b3c6b3188671ff1b1d796f3685dbd8429fc0ae07
+          ref: ${{ env.APPROVED_HEAD }}
           path: approved
           fetch-depth: 0
           persist-credentials: false
@@ -31,93 +34,92 @@ jobs:
       - name: Confirm approved revision and tree
         working-directory: approved
         run: |
-          test "$(git rev-parse HEAD)" = b3c6b3188671ff1b1d796f3685dbd8429fc0ae07
-          test "$(git rev-parse 'HEAD^{tree}')" = 6653dc5f78ac0f44e4e69795d28b121e2817f20b
-          test "$(git rev-parse 'e4693b5818fad63675a75975cd269cea440a9d86^{tree}')" = 6653dc5f78ac0f44e4e69795d28b121e2817f20b
+          test "$(git rev-parse HEAD)" = "$APPROVED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$APPROVED_TREE"
+          test "$(git rev-parse "${BASELINE_MAIN}^{tree}")" = "$APPROVED_TREE"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version-file: approved/poc/common/.nvmrc
           package-manager-cache: false
 
-      - name: Build and verify the four approved versions
+      - name: Build the four approved versions from locked dependencies
         working-directory: approved/poc/common
         run: |
           npm install --global npm@11.21.3
-          npm ci
-          npm run verify
+          test "$(node --version)" = "v$(cat .nvmrc)"
+          test "$(npm --version)" = 11.21.3
+          npm ci --no-audit --no-fund
+          POC_VERSION=v2 POC_STOP= npm run build
+          POC_VERSION=v1 POC_STOP= npm run build -- --outDir "$PWD/evidence/v1-open"
+          POC_VERSION=v1 POC_STOP=poc-note npm run build -- --outDir "$PWD/evidence/v1-stop"
+          POC_VERSION=v2 POC_STOP=poc-note npm run build -- --outDir "$PWD/evidence/v2-stop"
 
       - name: Check approved manifests and package the handoff
         working-directory: approved/poc/common
+        shell: bash
         run: |
           export PACK_DIR="$RUNNER_TEMP/tec004-pack"
           export HANDOFF_DIR="$RUNNER_TEMP/tec004-handoff"
           mkdir -p "$PACK_DIR/manifests" "$PACK_DIR/fixtures" "$HANDOFF_DIR"
-          python3 - <<'PY'
-          import hashlib
-          import json
-          import os
-          from pathlib import Path
-          import shutil
-
-          expected = {
-              'v2': 'a639afee94aa09ce31ddadc9831ea25a4a2e75a4e1ba377e347ca38665d9d2c0',
-              'v1-open': '8a928d6b4b1c2c26da94cb19423f82687b2e168e9c270b356d7090069380b96f',
-              'v1-stop': 'fe29c49ccbb24b4077dd0c18e80522b15c9609b710c3732a512f1731feca7f26',
-              'v2-stop': 'e837ed2f973932abedcf15738c767d09bf56756622966ee4d37c8090f1d18f21',
-          }
-          build = json.loads(Path('evidence/build.json').read_text())
-          assert build['checkout'] == 'b3c6b3188671ff1b1d796f3685dbd8429fc0ae07'
-          pack = Path(os.environ['PACK_DIR'])
-          for version, digest in expected.items():
-              record = build['artifacts'][version]
-              files = record['files']
-              source = Path('dist') if version == 'v2' else Path('evidence', version)
-              packed_version = pack / 'static' / version
-              manifest_json = json.dumps(files, separators=(',', ':')).encode()
-              assert len(files) == 49 and hashlib.sha256(manifest_json).hexdigest() == record['hash'] == digest, version
-              for name, checksum in files.items():
-                  path = source / name
-                  assert not path.is_symlink() and path.is_file(), path
-                  assert hashlib.sha256(path.read_bytes()).hexdigest() == checksum, path
-                  dest = packed_version / name
-                  dest.parent.mkdir(parents=True, exist_ok=True)
-                  shutil.copyfile(path, dest)
-              manifest = ''.join(f'{files[name]}  {name}\n' for name in sorted(files))
-              (pack / 'manifests' / f'{version}.sha256').write_text(manifest)
-              print(f'{version}: {len(files)} files, manifest SHA-256 {digest}')
-          PY
-
           node --input-type=module - <<'JS'
-          import { writeFileSync } from 'node:fs'
-          import { join } from 'node:path'
-          import { publication } from './test/server.mjs'
+          import assert from 'node:assert/strict'
+          import { copyFile, mkdir, writeFile } from 'node:fs/promises'
+          import { dirname, join, resolve } from 'node:path'
+          import { manifest, publication, sha } from './test/server.mjs'
+
+          // Issue #32 and CI run 48516437425 record sha(JSON.stringify(files)).
+          const approved = {
+            'v2': 'd43cb937b6a66b7035e260404d9508e8720b4ca5f65574d9b38d1fa89bac88fe',
+            'v1-open': '739d0610a4f3575ffe128479239a3683425e1abcb48af7328b81fd9d21cd29bf',
+            'v1-stop': 'fd77b897e70cc06e13ec8b19b6b501e6106c89e38eb9ebb3e4a5133a7fd6cd15',
+            'v2-stop': '0fd7b36a65a3d6aa947bf6f980545f25bbe95cf08c2c957c3c265bf41fc24f55',
+          }
+          const pack = process.env.PACK_DIR
+          for (const [version, digest] of Object.entries(approved)) {
+            const source = resolve(version === 'v2' ? 'dist' : join('evidence', version))
+            const files = await manifest(source)
+            const paths = Object.keys(files).sort()
+            assert.equal(paths.length, 49, version)
+            assert.equal(sha(JSON.stringify(files)), digest, version)
+            const packedVersion = join(pack, 'static', version)
+            for (const name of paths) {
+              const target = join(packedVersion, name)
+              await mkdir(dirname(target), { recursive: true })
+              await copyFile(join(source, name), target)
+            }
+            assert.deepEqual(await manifest(packedVersion), files, version)
+            const checksums = paths.map(name => files[name] + '  ' + name + '\n').join('')
+            await writeFile(join(pack, 'manifests', version + '.sha256'), checksums)
+            console.log(version + ': ' + paths.length + ' files, manifest SHA-256 ' + digest)
+          }
+
           const fixtures = {
             'open-r1.json': publication(),
             'note-stop-r7.json': publication(7, ['poc-note']),
             'note-stop-v2-only-r8.json': publication(8, ['poc-note'], ['v2']),
           }
           for (const [name, value] of Object.entries(fixtures)) {
-            writeFileSync(join(process.env.PACK_DIR, 'fixtures', name), JSON.stringify(value))
+            await writeFile(join(pack, 'fixtures', name), JSON.stringify(value))
           }
           JS
 
           LC_ALL=C tar --sort=name --format=ustar --mtime=@0 --owner=0 --group=0 --numeric-owner \
             --mode='u+rwX,go+rX,go-w' -C "$PACK_DIR" -cf - static manifests \
-            | gzip -n > "$HANDOFF_DIR/tec004-static-b3c6b318.tar.gz"
-          (cd "$PACK_DIR/fixtures" && python3 -m zipfile -c "$HANDOFF_DIR/tec004-state-fixtures.zip" \
+            | gzip -n > "$HANDOFF_DIR/tec004-static-59e54120.tar.gz"
+          (cd "$PACK_DIR/fixtures" && python3 -m zipfile -c "$HANDOFF_DIR/tec004-state-fixtures-59e54120.zip" \
             open-r1.json note-stop-r7.json note-stop-v2-only-r8.json)
-          cp "$GITHUB_WORKSPACE/handoff-source/.github/tec004-handoff/TEC-004-STEP3-1.md" "$HANDOFF_DIR/"
+          cp "$GITHUB_WORKSPACE/handoff-source/.github/tec004-handoff/TEC-004-STEP3-9-FIX01.md" "$HANDOFF_DIR/"
           cd "$HANDOFF_DIR"
-          sha256sum tec004-static-b3c6b318.tar.gz tec004-state-fixtures.zip > SHA256SUMS
+          sha256sum tec004-static-59e54120.tar.gz tec004-state-fixtures-59e54120.zip > SHA256SUMS
           sha256sum -c SHA256SUMS
           cat SHA256SUMS
-          wc -c tec004-static-b3c6b318.tar.gz tec004-state-fixtures.zip
+          wc -c tec004-static-59e54120.tar.gz tec004-state-fixtures-59e54120.zip
 
       - name: Upload the handoff artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: tec-004-handoff-b3c6b318
+          name: tec-004-fix01-handoff-59e54120
           path: ${{ runner.temp }}/tec004-handoff/
           if-no-files-found: error
           retention-days: 14
